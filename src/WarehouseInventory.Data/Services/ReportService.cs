@@ -1,0 +1,65 @@
+using Microsoft.EntityFrameworkCore;
+using WarehouseInventory.Data.Entities;
+
+namespace WarehouseInventory.Data.Services;
+
+public class ReportService
+{
+    private readonly DbFactory _factory;
+
+    public ReportService(DbFactory factory)
+    {
+        _factory = factory;
+    }
+
+    public async Task<List<TurnoverRow>> GetTurnoverAsync(DateTime from, DateTime to, CancellationToken cancellationToken = default)
+    {
+        await using var db = _factory.Create();
+        var start = DateTime.SpecifyKind(from.Date, DateTimeKind.Utc);
+        var end = DateTime.SpecifyKind(to.Date.AddDays(1), DateTimeKind.Utc);
+
+        var rows = await db.Products.AsNoTracking()
+            .OrderBy(x => x.Sku)
+            .Select(x => new
+            {
+                x.Sku,
+                x.Name,
+                x.Unit,
+                Receipts = db.MovementLines
+                    .Where(l => l.ProductId == x.Id && l.Document!.Type == MovementType.Receipt
+                        && l.Document.CreatedAt >= start && l.Document.CreatedAt < end)
+                    .Sum(l => (decimal?)l.Quantity) ?? 0m,
+                Shipments = db.MovementLines
+                    .Where(l => l.ProductId == x.Id && l.Document!.Type == MovementType.Shipment
+                        && l.Document.CreatedAt >= start && l.Document.CreatedAt < end)
+                    .Sum(l => (decimal?)l.Quantity) ?? 0m,
+                Balance = x.Balance != null ? x.Balance.Quantity : 0m
+            })
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(x => new TurnoverRow(x.Sku, x.Name, x.Unit, x.Receipts, x.Shipments, x.Balance)).ToList();
+    }
+
+    public async Task<List<DailyPoint>> GetDailyAsync(int days, CancellationToken cancellationToken = default)
+    {
+        await using var db = _factory.Create();
+        var start = DateTime.SpecifyKind(DateTime.UtcNow.Date.AddDays(1 - days), DateTimeKind.Utc);
+        var lines = await db.MovementLines.AsNoTracking()
+            .Where(x => x.Document!.CreatedAt >= start)
+            .Select(x => new { x.Document!.CreatedAt, x.Document.Type, x.Quantity })
+            .ToListAsync(cancellationToken);
+
+        var result = new List<DailyPoint>();
+        for (var i = 0; i < days; i++)
+        {
+            var day = start.AddDays(i);
+            var dayLines = lines.Where(x => x.CreatedAt.Date == day.Date).ToList();
+            result.Add(new DailyPoint(
+                day,
+                dayLines.Where(x => x.Type == MovementType.Receipt).Sum(x => x.Quantity),
+                dayLines.Where(x => x.Type == MovementType.Shipment).Sum(x => x.Quantity)));
+        }
+
+        return result;
+    }
+}

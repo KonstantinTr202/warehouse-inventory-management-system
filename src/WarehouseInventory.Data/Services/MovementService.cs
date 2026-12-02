@@ -1,0 +1,141 @@
+using Microsoft.EntityFrameworkCore;
+using WarehouseInventory.Data.Entities;
+
+namespace WarehouseInventory.Data.Services;
+
+public class MovementService
+{
+    private readonly DbFactory _factory;
+
+    public MovementService(DbFactory factory)
+    {
+        _factory = factory;
+    }
+
+    public async Task<MovementResult> RegisterAsync(MovementRequest request, CancellationToken cancellationToken = default)
+    {
+        if (request.Lines.Count == 0)
+        {
+            return new MovementResult(false, "EMPTY_DOCUMENT", "Добавьте хотя бы одну строку");
+        }
+
+        if (request.Lines.Any(x => x.Quantity <= 0))
+        {
+            return new MovementResult(false, "INVALID_QUANTITY", "Количество должно быть больше нуля");
+        }
+
+        var merged = request.Lines
+            .GroupBy(x => x.ProductId)
+            .Select(g => new MovementLineRequest(g.Key, g.Sum(x => x.Quantity)))
+            .ToList();
+
+        await using var db = _factory.Create();
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        var documentId = request.DocumentId ?? Guid.NewGuid();
+        if (await db.MovementDocuments.AnyAsync(x => x.Id == documentId, cancellationToken))
+        {
+            return new MovementResult(false, "DUPLICATE_DOCUMENT", "Документ с таким идентификатором уже проведён");
+        }
+
+        var ids = merged.Select(x => x.ProductId).ToList();
+        var products = await db.Products.Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, cancellationToken);
+        if (products.Count != ids.Count)
+        {
+            return new MovementResult(false, "PRODUCT_NOT_FOUND", "Товар не найден");
+        }
+
+        foreach (var line in merged)
+        {
+            var product = products[line.ProductId];
+            if (request.Type == MovementType.Receipt)
+            {
+                var added = await db.StockBalances
+                    .Where(x => x.ProductId == line.ProductId
+                        && (x.Product!.CellId == null || x.Quantity + line.Quantity <= x.Product.Cell!.Capacity))
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Quantity, x => x.Quantity + line.Quantity), cancellationToken);
+                if (added == 0)
+                {
+                    return new MovementResult(false, "CELL_OVERFLOW", $"Не помещается в ячейку: {product.Name}");
+                }
+            }
+            else
+            {
+                var taken = await db.StockBalances
+                    .Where(x => x.ProductId == line.ProductId && x.Quantity >= line.Quantity)
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Quantity, x => x.Quantity - line.Quantity), cancellationToken);
+                if (taken == 0)
+                {
+                    return new MovementResult(false, "INSUFFICIENT_STOCK", $"Недостаточно товара: {product.Name}");
+                }
+            }
+        }
+
+        var number = await NextNumberAsync(db, request.Type, cancellationToken);
+        var document = new MovementDocument
+        {
+            Id = documentId,
+            Number = number,
+            Type = request.Type,
+            CreatedAt = DateTime.UtcNow,
+            CounterpartyId = request.CounterpartyId,
+            UserId = request.UserId,
+            Comment = string.IsNullOrWhiteSpace(request.Comment) ? null : request.Comment.Trim(),
+            Lines = merged.Select(x => new MovementLine { ProductId = x.ProductId, Quantity = x.Quantity }).ToList()
+        };
+        db.MovementDocuments.Add(document);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return new MovementResult(true, null, "Документ проведён", documentId, number);
+    }
+
+    public async Task<List<JournalRow>> GetJournalAsync(MovementType? type = null, int take = 100, CancellationToken cancellationToken = default)
+    {
+        await using var db = _factory.Create();
+        var query = db.MovementDocuments.AsNoTracking().AsQueryable();
+        if (type is not null)
+        {
+            query = query.Where(x => x.Type == type);
+        }
+
+        var rows = await query
+            .OrderByDescending(x => x.CreatedAt)
+            .Take(take)
+            .Select(x => new
+            {
+                x.Id,
+                x.Number,
+                x.Type,
+                x.CreatedAt,
+                Counterparty = x.Counterparty != null ? x.Counterparty.Name : string.Empty,
+                User = x.User != null ? x.User.FullName : string.Empty,
+                Lines = x.Lines.Select(l => new { l.Product!.Name, l.Quantity }).ToList()
+            })
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(x => new JournalRow(
+            x.Id,
+            x.Number,
+            x.Type,
+            x.CreatedAt,
+            x.Counterparty,
+            x.User,
+            x.Lines.Count == 1 ? x.Lines[0].Name : $"{x.Lines[0].Name} и ещё {x.Lines.Count - 1}",
+            x.Lines.Sum(l => l.Quantity))).ToList();
+    }
+
+    private static async Task<string> NextNumberAsync(AppDbContext db, MovementType type, CancellationToken cancellationToken)
+    {
+        var prefix = type == MovementType.Receipt ? "ПР-" : "РС-";
+        var numbers = await db.MovementDocuments
+            .Where(x => x.Type == type)
+            .Select(x => x.Number)
+            .ToListAsync(cancellationToken);
+        var last = numbers
+            .Select(x => int.TryParse(x.AsSpan(prefix.Length), out var n) ? n : 0)
+            .DefaultIfEmpty(0)
+            .Max();
+        return $"{prefix}{last + 1:000000}";
+    }
+}
