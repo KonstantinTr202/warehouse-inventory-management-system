@@ -2,18 +2,34 @@
 
 ## 1. Ветки
 
-- `main` — стабильная версия
-- `develop` — интеграция
-- `feature/*` — новые функции (например, `feature/shipment-module`)
-- `fix/*` — исправления (например, `fix/stock-balance-calculation`)
-- `docs/*` — документация
+- `main` — стабильная версия;
+- `develop` — интеграция;
+- `feature/*` — новые функции (например, `feature/shipment-module`);
+- `fix/*` — исправления (например, `fix/stock-balance-calculation`);
+- `docs/*` — документация.
 
 ## 2. Правила коммитов
 
-Один коммит должен содержать одно логически завершённое изменение.
+Один коммит содержит одно логически завершённое изменение. Сообщения пишутся на русском с префиксом типа:
 
-**Примеры:**
-feat: add receipt module
-fix: prevent negative stock balance
-docs: add inventory architecture
-test: add stock deduction tests
+- `feat:` — новая возможность;
+- `fix:` — исправление ошибки;
+- `docs:` — документация;
+- `test:` — тесты;
+- `chore:` — сборка, Docker, служебные файлы;
+- `style:` — форматирование без изменения поведения.
+
+Примеры из истории проекта:
+
+```
+feat: сделал вход пользователей и хеширование паролей
+feat: сделал проведение прихода и расхода в базе
+fix: подключил API к PostgreSQL вместо остатка в памяти
+test: добавил интеграционные тесты на настоящей базе
+chore: добавил Dockerfile и docker-compose для API и PostgreSQL
+style: привёл форматирование к editorconfig
+```
+
+## 3. Граф истории
+
+![Граф Git](diagrams/git-graph.png)
