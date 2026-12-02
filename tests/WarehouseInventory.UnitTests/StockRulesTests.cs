@@ -34,3 +34,24 @@ public class StockRulesTests
         Assert.Equal(StockStatus.Full, StockRules.GetStatus(85, 10, 100));
     }
 }
+
+public class Ean13Tests
+{
+    [Fact]
+    public void WithCheckDigit_KnownCode_ReturnsValidCode()
+    {
+        Assert.Equal("4006381333931", Ean13.WithCheckDigit("400638133393"));
+    }
+
+    [Fact]
+    public void IsValid_WrongCheckDigit_ReturnsFalse()
+    {
+        Assert.False(Ean13.IsValid("4006381333932"));
+    }
+
+    [Fact]
+    public void IsValid_Letters_ReturnsFalse()
+    {
+        Assert.False(Ean13.IsValid("40063813339ab"));
+    }
+}

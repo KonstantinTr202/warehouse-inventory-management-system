@@ -85,6 +85,11 @@ public class CatalogService
             return new OperationResult(false, "Выберите категорию");
         }
 
+        if (!string.IsNullOrWhiteSpace(product.Barcode) && !Ean13.IsValid(product.Barcode.Trim()))
+        {
+            return new OperationResult(false, "Штрихкод должен быть корректным EAN-13 из 13 цифр");
+        }
+
         if (product.MinQuantity < 0)
         {
             return new OperationResult(false, "Минимальный остаток не может быть отрицательным");
@@ -92,6 +97,7 @@ public class CatalogService
 
         product.Sku = product.Sku.Trim().ToUpper();
         product.Name = product.Name.Trim();
+        product.Barcode = product.Barcode.Trim();
 
         await using var db = _factory.Create();
         if (await db.Products.AnyAsync(x => x.Sku == product.Sku && x.Id != product.Id, cancellationToken))

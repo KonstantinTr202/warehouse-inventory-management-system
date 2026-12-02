@@ -148,7 +148,7 @@ public class DatabaseInitializer
                 Unit = item.Unit,
                 MinQuantity = item.Min,
                 CellId = cell.Id,
-                Barcode = $"4600104{list.Count + 1:000000}",
+                Barcode = Ean13.WithCheckDigit($"4600104{list.Count + 1:00000}"),
                 Balance = new StockBalance { Quantity = 0 }
             });
         }
