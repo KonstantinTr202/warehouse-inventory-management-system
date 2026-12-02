@@ -1,28 +1,29 @@
 using WarehouseInventory.Contracts;
-using WarehouseInventory.Inventory;
+using WarehouseInventory.Data;
+using WarehouseInventory.Data.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Добавляем контроллеры
+var connectionString = builder.Configuration.GetConnectionString("Default")
+    ?? throw new InvalidOperationException("Не задана строка подключения Default");
+
 builder.Services.AddControllers();
-
-// Регистрируем сервис учёта остатков
-builder.Services.AddSingleton<IStockUpdateService, StockUpdateService>();
-
-// Настраиваем Swagger для документации API
+builder.Services.AddSingleton(new DbFactory(connectionString));
+builder.Services.AddSingleton<MovementService>();
+builder.Services.AddSingleton<IStockUpdateService, DbStockUpdateService>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-// Включаем Swagger в режиме разработки
+await new DatabaseInitializer(app.Services.GetRequiredService<DbFactory>()).InitializeAsync(DateTime.UtcNow);
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
 app.UseAuthorization();
 app.MapControllers();
 

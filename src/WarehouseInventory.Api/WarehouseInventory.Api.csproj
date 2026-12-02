@@ -12,7 +12,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\WarehouseInventory.Inventory\WarehouseInventory.Inventory.csproj" />
+    <ProjectReference Include="..\WarehouseInventory.Data\WarehouseInventory.Data.csproj" />
     <ProjectReference Include="..\WarehouseInventory.Contracts\WarehouseInventory.Contracts.csproj" />
   </ItemGroup>
 
