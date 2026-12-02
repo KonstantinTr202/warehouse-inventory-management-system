@@ -2,53 +2,28 @@
 
 ## 1. Внутренние зависимости
 
-Внутренние зависимости определяют взаимодействие проектов внутри решения.
-Api
-↓
-Movement
-↓
-Contracts
-Api
-↓
-Catalog
-↓
-Contracts
-Api
-↓
-Inventory
-↓
-Contracts
-Api
-↓
-Counterparties
-↓
-Contracts
+```
+Desktop ──► Data ──► Contracts
+Api ──────► Data
+Api ──────► Contracts
+```
 
-
-При этом бизнес-модули не должны напрямую обращаться к внутренним классам друг друга.
-
-Взаимодействие выполняется через публичные контракты.
-
-**Пример:**
-MovementModule
-↓
-IStockUpdateService
-↓
-InventoryModule
-
-Это позволяет уменьшить связанность модулей.
+- `Desktop` и `Api` обращаются к бизнес-логике только через слой `Data`.
+- `Data` реализует интерфейс `IStockUpdateService` из `Contracts` (класс `DbStockUpdateService`), `Api` вызывает его через интерфейс.
+- Тестовые проекты ссылаются на `Data` и `Contracts`.
 
 ## 2. Внешние зависимости
 
-На этапе проектирования предполагается использование следующих внешних компонентов.
-
 | Зависимость | Назначение |
 |-------------|-----------|
-| .NET 9 | Платформа выполнения |
-| ASP.NET Core | Разработка серверного API |
+| .NET 10 | Платформа выполнения |
+| WPF | Клиентское приложение (только Windows) |
+| ASP.NET Core | Серверный API |
 | Entity Framework Core | Доступ к данным |
-| SQLite | Хранение данных в учебной версии проекта |
-| xUnit | Модульное тестирование |
+| Npgsql.EntityFrameworkCore.PostgreSQL 10.0.0 | Драйвер PostgreSQL для EF Core |
+| PostgreSQL 17 | Хранение данных |
+| Swashbuckle.AspNetCore 10.2.3 | Swagger для API |
+| Microsoft.Extensions.Configuration.Json | Чтение `appsettings.json` в клиенте |
+| xUnit 2.9.3 | Тестирование |
+| Docker | Запуск API и базы в контейнерах |
 | Git | Контроль версий |
-
-Конкретные версии библиотек должны быть зафиксированы в файлах проекта.
