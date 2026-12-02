@@ -1,0 +1,77 @@
+<UserControl x:Class="WarehouseInventory.Desktop.Views.MovementsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:WarehouseInventory.Desktop.Controls">
+    <DockPanel Margin="32,28,32,0">
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,24">
+            <StackPanel>
+                <TextBlock Text="Движения" FontSize="28"/>
+                <TextBlock Text="{Binding Count}" Style="{StaticResource Number}" FontSize="15" Margin="0,12,0,0"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                <Button Content="Отгрузить" Style="{StaticResource QuietButton}" Margin="0,0,8,0" Command="{Binding ShipmentCommand}"/>
+                <Button Content="Принять товар" Command="{Binding ReceiptCommand}"/>
+            </StackPanel>
+        </Grid>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,16">
+            <RadioButton Content="Все" GroupName="f" Style="{StaticResource Segment}" IsChecked="{Binding FilterAll}"/>
+            <RadioButton Content="Приход" GroupName="f" Style="{StaticResource Segment}" IsChecked="{Binding FilterReceipt}"/>
+            <RadioButton Content="Расход" GroupName="f" Style="{StaticResource Segment}" IsChecked="{Binding FilterShipment}"/>
+        </StackPanel>
+        <Grid DockPanel.Dock="Top" Margin="0,0,18,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="130"/>
+                <ColumnDefinition Width="110"/>
+                <ColumnDefinition Width="80"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="200"/>
+                <ColumnDefinition Width="140"/>
+                <ColumnDefinition Width="90"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="ДОКУМЕНТ" Style="{StaticResource Muted}"/>
+            <TextBlock Grid.Column="1" Text="ВРЕМЯ" Style="{StaticResource Muted}"/>
+            <TextBlock Grid.Column="2" Text="ТИП" Style="{StaticResource Muted}"/>
+            <TextBlock Grid.Column="3" Text="ПОЗИЦИИ" Style="{StaticResource Muted}"/>
+            <TextBlock Grid.Column="4" Text="КОНТРАГЕНТ" Style="{StaticResource Muted}"/>
+            <TextBlock Grid.Column="5" Text="СОТРУДНИК" Style="{StaticResource Muted}"/>
+            <TextBlock Grid.Column="6" Text="КОЛ-ВО" Style="{StaticResource Muted}" HorizontalAlignment="Right"/>
+        </Grid>
+        <ListBox ItemsSource="{Binding Items}" ItemContainerStyle="{StaticResource RowItem}">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Grid Height="44" Margin="0,0,18,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130"/>
+                            <ColumnDefinition Width="110"/>
+                            <ColumnDefinition Width="80"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="200"/>
+                            <ColumnDefinition Width="140"/>
+                            <ColumnDefinition Width="90"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding Number}" Style="{StaticResource Number}" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Time}" Style="{StaticResource Number}" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="2" Text="{Binding TypeName}" VerticalAlignment="Center" FontSize="13">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                    <Setter Property="Foreground" Value="{StaticResource BlueBrush}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsReceipt}" Value="False">
+                                            <Setter Property="Foreground" Value="{StaticResource WarnBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Grid.Column="3" Text="{Binding Summary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,16,0"/>
+                        <TextBlock Grid.Column="4" Text="{Binding CounterpartyName}" Style="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Grid.Column="5" Text="{Binding UserName}" Style="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="6" Style="{StaticResource Number}" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" HorizontalAlignment="Right">
+                            <Run Text="{Binding Sign, Mode=OneWay}"/><Run Text="{Binding Total, Mode=OneWay}"/>
+                        </TextBlock>
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</UserControl>
