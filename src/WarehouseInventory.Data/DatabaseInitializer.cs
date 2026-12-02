@@ -169,8 +169,16 @@ public class DatabaseInitializer
 
         var targets = new Dictionary<string, decimal>
         {
-            ["CR-0085"] = 4, ["PP-0104"] = 38, ["MN-0027"] = 0, ["FD-0030"] = 22, ["SC-0048"] = 41,
-            ["NB-0012"] = 12, ["MS-0185"] = 17, ["HD-1000"] = 3, ["TN-1160"] = 2, ["PN-0020"] = 90
+            ["CR-0085"] = 4,
+            ["PP-0104"] = 38,
+            ["MN-0027"] = 0,
+            ["FD-0030"] = 22,
+            ["SC-0048"] = 41,
+            ["NB-0012"] = 12,
+            ["MS-0185"] = 17,
+            ["HD-1000"] = 3,
+            ["TN-1160"] = 2,
+            ["PN-0020"] = 90
         };
 
         foreach (var product in products)
