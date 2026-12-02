@@ -8,7 +8,7 @@ public static class Notifier
     {
         var text = ex is Npgsql.NpgsqlException || ex.InnerException is Npgsql.NpgsqlException
             ? "Нет связи с базой данных. Проверьте, что PostgreSQL запущен и строка подключения верна."
-            : ex.Message;
+            : (ex.InnerException ?? ex).Message;
         MessageBox.Show(text, "Складской учёт", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
