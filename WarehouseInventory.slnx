@@ -3,9 +3,9 @@
     <Project Path="src/WarehouseInventory.Api/WarehouseInventory.Api.csproj" />
     <Project Path="src/WarehouseInventory.Contracts/WarehouseInventory.Contracts.csproj" />
     <Project Path="src/WarehouseInventory.Data/WarehouseInventory.Data.csproj" />
-    <Project Path="src/WarehouseInventory.Inventory/WarehouseInventory.Inventory.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/WarehouseInventory.IntegrationTests/WarehouseInventory.IntegrationTests.csproj" />
     <Project Path="tests/WarehouseInventory.UnitTests/WarehouseInventory.UnitTests.csproj" />
   </Folder>
 </Solution>

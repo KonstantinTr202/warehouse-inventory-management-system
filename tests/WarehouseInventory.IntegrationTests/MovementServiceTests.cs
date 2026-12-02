@@ -1,0 +1,140 @@
+using Microsoft.EntityFrameworkCore;
+using WarehouseInventory.Data.Entities;
+using WarehouseInventory.Data.Services;
+
+namespace WarehouseInventory.IntegrationTests;
+
+[Collection("database")]
+public class MovementServiceTests
+{
+    private readonly DatabaseFixture _fixture;
+    private readonly MovementService _service;
+
+    public MovementServiceTests(DatabaseFixture fixture)
+    {
+        _fixture = fixture;
+        _service = new MovementService(fixture.Factory);
+    }
+
+    private async Task<Product> CreateProductAsync(decimal quantity, decimal capacity = 100)
+    {
+        await using var db = _fixture.Factory.Create();
+        var category = await db.Categories.FirstAsync();
+        var warehouse = await db.Warehouses.FirstAsync();
+        var code = $"T-{Guid.NewGuid().ToString("N")[..6]}";
+        var cell = new Cell { WarehouseId = warehouse.Id, Code = code, Capacity = capacity };
+        var product = new Product
+        {
+            Sku = code,
+            Name = "Тестовый товар",
+            CategoryId = category.Id,
+            CellId = cell.Id,
+            MinQuantity = 5,
+            Balance = new StockBalance { Quantity = quantity }
+        };
+        db.Cells.Add(cell);
+        db.Products.Add(product);
+        await db.SaveChangesAsync();
+        return product;
+    }
+
+    private async Task<decimal> GetBalanceAsync(Guid productId)
+    {
+        await using var db = _fixture.Factory.Create();
+        return await db.StockBalances.Where(x => x.ProductId == productId).Select(x => x.Quantity).FirstAsync();
+    }
+
+    [Fact]
+    public async Task Register_Receipt_IncreasesBalance()
+    {
+        var product = await CreateProductAsync(10);
+
+        var result = await _service.RegisterAsync(new MovementRequest(
+            MovementType.Receipt, null, null, null, [new MovementLineRequest(product.Id, 20)]));
+
+        Assert.True(result.Success);
+        Assert.Equal(30, await GetBalanceAsync(product.Id));
+    }
+
+    [Fact]
+    public async Task Register_ShipmentMoreThanBalance_IsRejectedAndBalanceStays()
+    {
+        var product = await CreateProductAsync(10);
+
+        var result = await _service.RegisterAsync(new MovementRequest(
+            MovementType.Shipment, null, null, null, [new MovementLineRequest(product.Id, 999)]));
+
+        Assert.False(result.Success);
+        Assert.Equal("INSUFFICIENT_STOCK", result.ErrorCode);
+        Assert.Equal(10, await GetBalanceAsync(product.Id));
+    }
+
+    [Fact]
+    public async Task Register_ReceiptAboveCellCapacity_IsRejected()
+    {
+        var product = await CreateProductAsync(90, 100);
+
+        var result = await _service.RegisterAsync(new MovementRequest(
+            MovementType.Receipt, null, null, null, [new MovementLineRequest(product.Id, 20)]));
+
+        Assert.False(result.Success);
+        Assert.Equal("CELL_OVERFLOW", result.ErrorCode);
+        Assert.Equal(90, await GetBalanceAsync(product.Id));
+    }
+
+    [Fact]
+    public async Task Register_SecondLineFails_RollsBackFirstLine()
+    {
+        var first = await CreateProductAsync(10);
+        var second = await CreateProductAsync(1);
+
+        var result = await _service.RegisterAsync(new MovementRequest(
+            MovementType.Shipment, null, null, null,
+            [new MovementLineRequest(first.Id, 5), new MovementLineRequest(second.Id, 50)]));
+
+        Assert.False(result.Success);
+        Assert.Equal(10, await GetBalanceAsync(first.Id));
+    }
+
+    [Fact]
+    public async Task Register_ParallelShipments_NeverMakeBalanceNegative()
+    {
+        var product = await CreateProductAsync(10);
+
+        var tasks = Enumerable.Range(0, 8).Select(_ => _service.RegisterAsync(new MovementRequest(
+            MovementType.Shipment, null, null, null, [new MovementLineRequest(product.Id, 3)])));
+        var results = await Task.WhenAll(tasks);
+
+        Assert.Equal(3, results.Count(x => x.Success));
+        Assert.Equal(1, await GetBalanceAsync(product.Id));
+    }
+
+    [Fact]
+    public async Task Register_SameDocumentIdTwice_IsRejected()
+    {
+        var product = await CreateProductAsync(10);
+        var id = Guid.NewGuid();
+        var request = new MovementRequest(MovementType.Receipt, null, null, null, [new MovementLineRequest(product.Id, 5)], id);
+
+        var first = await _service.RegisterAsync(request);
+        var second = await _service.RegisterAsync(request);
+
+        Assert.True(first.Success);
+        Assert.Equal("DUPLICATE_DOCUMENT", second.ErrorCode);
+        Assert.Equal(15, await GetBalanceAsync(product.Id));
+    }
+
+    [Fact]
+    public async Task Register_DocumentNumbers_GrowByType()
+    {
+        var product = await CreateProductAsync(10);
+
+        var first = await _service.RegisterAsync(new MovementRequest(
+            MovementType.Receipt, null, null, null, [new MovementLineRequest(product.Id, 1)]));
+        var second = await _service.RegisterAsync(new MovementRequest(
+            MovementType.Receipt, null, null, null, [new MovementLineRequest(product.Id, 1)]));
+
+        Assert.StartsWith("ПР-", first.Number);
+        Assert.True(string.CompareOrdinal(second.Number, first.Number) > 0);
+    }
+}
