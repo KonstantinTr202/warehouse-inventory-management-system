@@ -1,7 +1,7 @@
 <Window x:Class="WarehouseInventory.Desktop.Views.MovementDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Style="{StaticResource DialogWindow}" WindowStartupLocation="CenterOwner" Width="560" Title="Складской учёт">
+        Style="{StaticResource DialogWindow}" WindowStartupLocation="CenterOwner" SizeToContent="Manual" Width="560" Height="690" Title="Складской учёт">
     <StackPanel Margin="32">
             <TextBlock Text="{Binding Header}" FontSize="22" FontWeight="Medium"/>
             <TextBlock Text="{Binding CounterpartyLabel}" Style="{StaticResource Muted}" Margin="0,24,0,8"/>
