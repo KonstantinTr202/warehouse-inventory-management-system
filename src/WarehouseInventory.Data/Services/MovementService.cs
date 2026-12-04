@@ -128,14 +128,13 @@ public class MovementService
     private static async Task<string> NextNumberAsync(AppDbContext db, MovementType type, CancellationToken cancellationToken)
     {
         var prefix = type == MovementType.Receipt ? "ПР-" : "РС-";
-        var numbers = await db.MovementDocuments
-            .Where(x => x.Type == type)
-            .Select(x => x.Number)
-            .ToListAsync(cancellationToken);
-        var last = numbers
-            .Select(x => int.TryParse(x.AsSpan(prefix.Length), out var n) ? n : 0)
-            .DefaultIfEmpty(0)
-            .Max();
-        return $"{prefix}{last + 1:000000}";
+        var sequence = type == MovementType.Receipt ? AppDbContext.ReceiptSequence : AppDbContext.ShipmentSequence;
+        // nextval атомарен: одновременные документы не получат один номер
+#pragma warning disable EF1002 // имя sequence — константа, не пользовательский ввод
+        var next = await db.Database
+            .SqlQueryRaw<long>($"SELECT nextval('\"{sequence}\"') AS \"Value\"")
+            .SingleAsync(cancellationToken);
+#pragma warning restore EF1002
+        return $"{prefix}{next:000000}";
     }
 }

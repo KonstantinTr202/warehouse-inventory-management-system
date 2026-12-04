@@ -103,6 +103,12 @@ public class DatabaseInitializer
         var documents = CreateHistory(products, counterparties, users[1], today);
         db.MovementDocuments.AddRange(documents);
         await db.SaveChangesAsync(cancellationToken);
+
+        // Исторические документы получили номера явно: двигаем sequence дальше
+        await db.Database.ExecuteSqlRawAsync(
+            "SELECT setval('\"seq_receipt_number\"', COALESCE((SELECT MAX(CAST(regexp_replace(\"Number\", '\\D', '', 'g') AS integer)) FROM \"MovementDocuments\" WHERE \"Type\" = 'Receipt'), 0) + 1, false);" +
+            "SELECT setval('\"seq_shipment_number\"', COALESCE((SELECT MAX(CAST(regexp_replace(\"Number\", '\\D', '', 'g') AS integer)) FROM \"MovementDocuments\" WHERE \"Type\" = 'Shipment'), 0) + 1, false);",
+            cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 

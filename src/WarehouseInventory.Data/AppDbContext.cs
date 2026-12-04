@@ -19,8 +19,14 @@ public class AppDbContext : DbContext
     public DbSet<MovementDocument> MovementDocuments => Set<MovementDocument>();
     public DbSet<MovementLine> MovementLines => Set<MovementLine>();
 
+    public const string ReceiptSequence = "seq_receipt_number";
+    public const string ShipmentSequence = "seq_shipment_number";
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.HasSequence<int>(ReceiptSequence).StartsAt(1);
+        modelBuilder.HasSequence<int>(ShipmentSequence).StartsAt(1);
+
         modelBuilder.Entity<User>(e =>
         {
             e.HasIndex(x => x.Login).IsUnique();

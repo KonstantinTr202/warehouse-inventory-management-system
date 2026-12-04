@@ -137,4 +137,17 @@ public class MovementServiceTests
         Assert.StartsWith("ПР-", first.Number);
         Assert.True(string.CompareOrdinal(second.Number, first.Number) > 0);
     }
+
+    [Fact]
+    public async Task Register_ParallelDocuments_GetUniqueNumbers()
+    {
+        var product = await CreateProductAsync(0, 10_000);
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => _service.RegisterAsync(
+            new MovementRequest(MovementType.Receipt, null, null, null, [new MovementLineRequest(product.Id, 1)]))));
+
+        Assert.All(results, x => Assert.True(x.Success, x.Message));
+        Assert.Equal(20, results.Select(x => x.Number).Distinct().Count());
+        Assert.Equal(20, await GetBalanceAsync(product.Id));
+    }
 }
