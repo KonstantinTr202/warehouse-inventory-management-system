@@ -178,6 +178,16 @@ public class MovementService
             x.Lines.Sum(l => l.Quantity))).ToList();
     }
 
+    public async Task<List<DocumentLineRow>> GetDocumentLinesAsync(Guid documentId, CancellationToken cancellationToken = default)
+    {
+        await using var db = _factory.Create();
+        return await db.MovementLines.AsNoTracking()
+            .Where(x => x.DocumentId == documentId)
+            .OrderBy(x => x.Product!.Sku)
+            .Select(x => new DocumentLineRow(x.Product!.Sku, x.Product.Name, x.Product.Unit, x.Quantity))
+            .ToListAsync(cancellationToken);
+    }
+
     private static async Task<string> NextNumberAsync(AppDbContext db, MovementType type, CancellationToken cancellationToken)
     {
         var prefix = type == MovementType.Receipt ? "ПР-" : "РС-";

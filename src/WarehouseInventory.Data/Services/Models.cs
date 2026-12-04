@@ -56,7 +56,12 @@ public record TurnoverRow(
     string Unit,
     decimal Receipts,
     decimal Shipments,
-    decimal Balance);
+    decimal Balance,
+    decimal Opening = 0m);
+
+public record UnitTotal(string Unit, decimal Receipts, decimal Shipments);
+
+public record DocumentLineRow(string Sku, string Name, string Unit, decimal Quantity);
 
 public record DailyPoint(DateTime Day, decimal Receipts, decimal Shipments);
 

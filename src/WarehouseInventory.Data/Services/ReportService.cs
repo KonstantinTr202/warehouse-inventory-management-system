@@ -33,11 +33,29 @@ public class ReportService
                     .Where(l => l.ProductId == x.Id && l.Document!.Type == MovementType.Shipment
                         && l.Document.CreatedAt >= start && l.Document.CreatedAt < end)
                     .Sum(l => (decimal?)l.Quantity) ?? 0m,
+                // Движения с начала периода и до сегодня: нужны, чтобы вычислить остаток на начало периода
+                NetSinceStart = db.MovementLines
+                    .Where(l => l.ProductId == x.Id && l.Document!.CreatedAt >= start)
+                    .Sum(l => (decimal?)(l.Document!.Type == MovementType.Receipt ? l.Quantity : -l.Quantity)) ?? 0m,
                 Balance = x.Balance != null ? x.Balance.Quantity : 0m
             })
             .ToListAsync(cancellationToken);
 
-        return rows.Select(x => new TurnoverRow(x.Sku, x.Name, x.Unit, x.Receipts, x.Shipments, x.Balance)).ToList();
+        return rows.Select(x =>
+        {
+            var opening = x.Balance - x.NetSinceStart;
+            return new TurnoverRow(x.Sku, x.Name, x.Unit, x.Receipts, x.Shipments, opening + x.Receipts - x.Shipments, opening);
+        }).ToList();
+    }
+
+    /// <summary>Итоги по единицам измерения: штуки и килограммы не складываются между собой.</summary>
+    public static List<UnitTotal> GroupByUnit(IEnumerable<TurnoverRow> rows)
+    {
+        return rows
+            .GroupBy(x => x.Unit)
+            .OrderBy(x => x.Key)
+            .Select(g => new UnitTotal(g.Key, g.Sum(x => x.Receipts), g.Sum(x => x.Shipments)))
+            .ToList();
     }
 
     public async Task<List<DailyPoint>> GetDailyAsync(int days, CancellationToken cancellationToken = default)

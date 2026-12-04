@@ -11,6 +11,7 @@ namespace WarehouseInventory.Desktop.ViewModels;
 public class ReportsViewModel : PageViewModel
 {
     private int _days = 30;
+    private int _loadVersion;
     private IReadOnlyList<DailyPoint> _points = [];
 
     public ReportsViewModel()
@@ -54,17 +55,27 @@ public class ReportsViewModel : PageViewModel
 
     public override async Task LoadAsync()
     {
+        // Быстрое переключение периода: результат устаревшего запроса не должен затирать свежий
+        var version = ++_loadVersion;
+        var days = _days;
         var to = DateTime.UtcNow.Date;
-        var from = to.AddDays(1 - _days);
+        var from = to.AddDays(1 - days);
         var rows = await AppServices.Reports.GetTurnoverAsync(from, to);
+        var points = await AppServices.Reports.GetDailyAsync(days);
+        if (version != _loadVersion)
+        {
+            return;
+        }
+
         Rows.Clear();
         foreach (var row in rows)
         {
             Rows.Add(row);
         }
 
-        Points = await AppServices.Reports.GetDailyAsync(_days);
-        Totals = $"Приход {rows.Sum(x => x.Receipts):0.###}   Расход {rows.Sum(x => x.Shipments):0.###}";
+        Points = points;
+        Totals = string.Join("   ", ReportService.GroupByUnit(rows)
+            .Select(x => $"{x.Unit}: приход {x.Receipts:0.###}, расход {x.Shipments:0.###}"));
         Raise(nameof(Totals));
         Raise(nameof(PeriodText));
     }
@@ -102,12 +113,7 @@ public class ReportsViewModel : PageViewModel
             return;
         }
 
-        var text = new StringBuilder("Артикул;Название;Ед.;Приход;Расход;Остаток\n");
-        foreach (var row in Rows)
-        {
-            text.AppendLine($"{row.Sku};{row.Name};{row.Unit};{row.Receipts};{row.Shipments};{row.Balance}");
-        }
-
-        File.WriteAllText(dialog.FileName, text.ToString(), new UTF8Encoding(true));
+        var text = CsvWriter.TurnoverReport(Rows);
+        File.WriteAllText(dialog.FileName, text, new UTF8Encoding(true));
     }
 }
