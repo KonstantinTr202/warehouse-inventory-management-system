@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using WarehouseInventory.Data.Entities;
 using WarehouseInventory.Data.Services;
 
@@ -13,15 +15,77 @@ public class DatabaseInitializer
         _factory = factory;
     }
 
-    public async Task InitializeAsync(DateTime today, CancellationToken cancellationToken = default)
+    private const long LockKey = 7_302_001;
+
+    public async Task InitializeAsync(DateTime today, bool seedDemoData = true, CancellationToken cancellationToken = default)
     {
         await using var db = _factory.Create();
-        await db.Database.EnsureCreatedAsync(cancellationToken);
+        var creator = db.GetService<IRelationalDatabaseCreator>();
+        if (!await creator.ExistsAsync(cancellationToken))
+        {
+            await creator.CreateAsync(cancellationToken);
+        }
 
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            // Общая блокировка: WPF-клиент и API могут стартовать одновременно
+            await db.Database.ExecuteSqlRawAsync($"SELECT pg_advisory_lock({LockKey})", cancellationToken);
+            try
+            {
+                await MigrateAsync(db, cancellationToken);
+                if (seedDemoData)
+                {
+                    await SeedDemoAsync(db, today, cancellationToken);
+                }
+            }
+            finally
+            {
+                await db.Database.ExecuteSqlRawAsync($"SELECT pg_advisory_unlock({LockKey})", CancellationToken.None);
+            }
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
+    private static async Task MigrateAsync(AppDbContext db, CancellationToken cancellationToken)
+    {
+        // База могла быть создана раньше через EnsureCreated: схема есть, истории миграций нет
+        var applied = (await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Any();
+        if (!applied && await TableExistsAsync(db, "Users", cancellationToken))
+        {
+            var initial = db.Database.GetMigrations().First();
+            await db.Database.ExecuteSqlRawAsync(
+                "CREATE TABLE IF NOT EXISTS \"__EFMigrationsHistory\" (\"MigrationId\" varchar(150) NOT NULL PRIMARY KEY, \"ProductVersion\" varchar(32) NOT NULL)",
+                cancellationToken);
+            await db.Database.ExecuteSqlRawAsync(
+                "INSERT INTO \"__EFMigrationsHistory\" (\"MigrationId\", \"ProductVersion\") VALUES ({0}, {1})",
+                [initial, "10.0.0"],
+                cancellationToken);
+        }
+
+        await db.Database.MigrateAsync(cancellationToken);
+    }
+
+    private static async Task<bool> TableExistsAsync(AppDbContext db, string table, CancellationToken cancellationToken)
+    {
+        var exists = await db.Database
+            .SqlQuery<bool>($"SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = {table}) AS \"Value\"")
+            .SingleAsync(cancellationToken);
+        return exists;
+    }
+
+    private static async Task SeedDemoAsync(AppDbContext db, DateTime today, CancellationToken cancellationToken)
+    {
         if (await db.Users.AnyAsync(cancellationToken))
         {
             return;
         }
+
+        // Все демо-данные добавляются одной транзакцией: либо всё, либо ничего
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
         var users = CreateUsers();
         var categories = CreateCategories();
@@ -39,6 +103,7 @@ public class DatabaseInitializer
         var documents = CreateHistory(products, counterparties, users[1], today);
         db.MovementDocuments.AddRange(documents);
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     private static List<User> CreateUsers()
