@@ -50,6 +50,35 @@ public class DatabaseInitializer
         }
     }
 
+    /// <summary>Создаёт первого администратора, только если в базе ещё нет ни одного.</summary>
+    public async Task<bool> EnsureFirstAdministratorAsync(string login, string password, string fullName = "Администратор", CancellationToken cancellationToken = default)
+    {
+        await using var db = _factory.Create();
+        if (await db.Users.AnyAsync(x => x.Role == UserRole.Administrator, cancellationToken))
+        {
+            return false;
+        }
+
+        db.Users.Add(new User
+        {
+            Login = login.Trim(),
+            PasswordHash = PasswordHasher.Hash(password),
+            FullName = fullName,
+            Role = UserRole.Administrator
+        });
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Параллельный старт уже создал пользователя с таким логином
+            return false;
+        }
+
+        return true;
+    }
+
     private static async Task MigrateAsync(AppDbContext db, CancellationToken cancellationToken)
     {
         // База могла быть создана раньше через EnsureCreated: схема есть, истории миграций нет

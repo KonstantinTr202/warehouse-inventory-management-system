@@ -1,9 +1,11 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WarehouseInventory.Contracts;
 
 namespace WarehouseInventory.Api.Controllers;
 
 [ApiController]
+[Authorize(Roles = "Administrator,Storekeeper")]
 [Route("api/[controller]")]
 public class MovementController : ControllerBase
 {
@@ -21,7 +23,7 @@ public class MovementController : ControllerBase
 
         if (!result.Success)
         {
-            return BadRequest(new { message = "Оприходование невозможно", error = result.ErrorCode, currentBalance = result.NewBalance });
+            return StatusFor(result.ErrorCode, new { message = "Оприходование невозможно", error = result.ErrorCode, currentBalance = result.NewBalance });
         }
 
         return Ok(new { message = "Оприходование успешно проведено", newBalance = result.NewBalance });
@@ -34,9 +36,16 @@ public class MovementController : ControllerBase
 
         if (!result.Success)
         {
-            return BadRequest(new { message = "Отгрузка невозможна", error = result.ErrorCode, currentBalance = result.NewBalance });
+            return StatusFor(result.ErrorCode, new { message = "Отгрузка невозможна", error = result.ErrorCode, currentBalance = result.NewBalance });
         }
 
         return Ok(new { message = "Отгрузка успешно проведена", newBalance = result.NewBalance });
     }
+
+    private ObjectResult StatusFor(string? code, object body) => code switch
+    {
+        "PRODUCT_NOT_FOUND" => NotFound(body),
+        "DUPLICATE_DOCUMENT" => Conflict(body),
+        _ => BadRequest(body)
+    };
 }
