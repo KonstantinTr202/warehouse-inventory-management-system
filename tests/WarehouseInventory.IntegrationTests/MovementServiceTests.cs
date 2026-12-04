@@ -150,4 +150,88 @@ public class MovementServiceTests
         Assert.Equal(20, results.Select(x => x.Number).Distinct().Count());
         Assert.Equal(20, await GetBalanceAsync(product.Id));
     }
+
+    private static MovementRequest Receipt(Guid productId, decimal quantity, Guid? counterpartyId = null, Guid? userId = null, string? comment = null, Guid? documentId = null)
+        => new(MovementType.Receipt, counterpartyId, userId, comment, [new MovementLineRequest(productId, quantity)], documentId);
+
+    [Fact]
+    public async Task Register_UnknownType_IsRejected()
+    {
+        var product = await CreateProductAsync(1);
+
+        var result = await _service.RegisterAsync(new MovementRequest(
+            (MovementType)99, null, null, null, [new MovementLineRequest(product.Id, 1)]));
+
+        Assert.Equal("INVALID_TYPE", result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Register_UnknownUser_IsRejected()
+    {
+        var product = await CreateProductAsync(1);
+
+        var result = await _service.RegisterAsync(Receipt(product.Id, 1, userId: Guid.NewGuid()));
+
+        Assert.Equal("USER_NOT_FOUND", result.ErrorCode);
+        Assert.Equal(1, await GetBalanceAsync(product.Id));
+    }
+
+    [Fact]
+    public async Task Register_UnknownCounterparty_IsRejected()
+    {
+        var product = await CreateProductAsync(1);
+
+        var result = await _service.RegisterAsync(Receipt(product.Id, 1, counterpartyId: Guid.NewGuid()));
+
+        Assert.Equal("COUNTERPARTY_NOT_FOUND", result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Register_ReceiptFromCustomer_IsRejected()
+    {
+        var product = await CreateProductAsync(1);
+        await using var db = _fixture.Factory.Create();
+        var customer = await db.Counterparties.FirstAsync(x => x.Kind == CounterpartyKind.Customer);
+
+        var result = await _service.RegisterAsync(Receipt(product.Id, 1, counterpartyId: customer.Id));
+
+        Assert.Equal("COUNTERPARTY_KIND_MISMATCH", result.ErrorCode);
+        Assert.Equal(1, await GetBalanceAsync(product.Id));
+    }
+
+    [Theory]
+    [InlineData(0.0001)]
+    [InlineData(1000000000)]
+    public async Task Register_BadQuantityPrecisionOrRange_IsRejected(double quantity)
+    {
+        var product = await CreateProductAsync(1);
+
+        var result = await _service.RegisterAsync(Receipt(product.Id, (decimal)quantity));
+
+        Assert.Equal("INVALID_QUANTITY", result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Register_LongComment_IsRejected()
+    {
+        var product = await CreateProductAsync(1);
+
+        var result = await _service.RegisterAsync(Receipt(product.Id, 1, comment: new string('а', 301)));
+
+        Assert.Equal("COMMENT_TOO_LONG", result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Register_ParallelSameDocumentId_AppliesOnlyOnce()
+    {
+        var product = await CreateProductAsync(0, 1000);
+        var documentId = Guid.NewGuid();
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
+            _service.RegisterAsync(Receipt(product.Id, 5, documentId: documentId))));
+
+        Assert.Single(results, x => x.Success);
+        Assert.All(results.Where(x => !x.Success), x => Assert.Equal("DUPLICATE_DOCUMENT", x.ErrorCode));
+        Assert.Equal(5, await GetBalanceAsync(product.Id));
+    }
 }

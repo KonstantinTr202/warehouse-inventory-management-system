@@ -64,7 +64,11 @@ public class DbStockUpdateService : IStockUpdateService
             new MovementRequest(type, null, null, comment, [new MovementLineRequest(itemId, quantity)], documentId),
             cancellationToken);
 
-        return new StockUpdateResult(result.Success, await GetBalanceAsync(itemId, cancellationToken), result.ErrorCode);
+        // При успехе остаток берём из той же транзакции, что и проведение документа
+        var balance = result.Balances is not null && result.Balances.TryGetValue(itemId, out var value)
+            ? value
+            : await GetBalanceAsync(itemId, cancellationToken);
+        return new StockUpdateResult(result.Success, balance, result.ErrorCode);
     }
 
     private async Task<decimal> GetBalanceAsync(Guid itemId, CancellationToken cancellationToken)

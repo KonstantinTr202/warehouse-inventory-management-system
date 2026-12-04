@@ -48,7 +48,7 @@ public record MovementRequest(
     IReadOnlyList<MovementLineRequest> Lines,
     Guid? DocumentId = null);
 
-public record MovementResult(bool Success, string? ErrorCode, string Message, Guid? DocumentId = null, string? Number = null);
+public record MovementResult(bool Success, string? ErrorCode, string Message, Guid? DocumentId = null, string? Number = null, IReadOnlyDictionary<Guid, decimal>? Balances = null);
 
 public record TurnoverRow(
     string Sku,

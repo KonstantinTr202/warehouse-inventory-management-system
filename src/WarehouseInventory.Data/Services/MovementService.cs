@@ -1,10 +1,14 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using WarehouseInventory.Data.Entities;
 
 namespace WarehouseInventory.Data.Services;
 
 public class MovementService
 {
+    public const decimal MaxQuantity = 999_999_999.999m;
+    public const int MaxCommentLength = 300;
+
     private readonly DbFactory _factory;
 
     public MovementService(DbFactory factory)
@@ -14,6 +18,16 @@ public class MovementService
 
     public async Task<MovementResult> RegisterAsync(MovementRequest request, CancellationToken cancellationToken = default)
     {
+        if (!Enum.IsDefined(request.Type))
+        {
+            return new MovementResult(false, "INVALID_TYPE", "Неизвестный тип операции");
+        }
+
+        if (request.Comment is { Length: > MaxCommentLength })
+        {
+            return new MovementResult(false, "COMMENT_TOO_LONG", $"Комментарий не длиннее {MaxCommentLength} символов");
+        }
+
         if (request.Lines.Count == 0)
         {
             return new MovementResult(false, "EMPTY_DOCUMENT", "Добавьте хотя бы одну строку");
@@ -22,6 +36,11 @@ public class MovementService
         if (request.Lines.Any(x => x.Quantity <= 0))
         {
             return new MovementResult(false, "INVALID_QUANTITY", "Количество должно быть больше нуля");
+        }
+
+        if (request.Lines.Any(x => x.Quantity > MaxQuantity || decimal.Round(x.Quantity, 3) != x.Quantity))
+        {
+            return new MovementResult(false, "INVALID_QUANTITY", "Количество: не больше 999 999 999,999 и не более 3 знаков после запятой");
         }
 
         var merged = request.Lines
@@ -36,6 +55,28 @@ public class MovementService
         if (await db.MovementDocuments.AnyAsync(x => x.Id == documentId, cancellationToken))
         {
             return new MovementResult(false, "DUPLICATE_DOCUMENT", "Документ с таким идентификатором уже проведён");
+        }
+
+        if (request.UserId is { } userId && !await db.Users.AnyAsync(x => x.Id == userId, cancellationToken))
+        {
+            return new MovementResult(false, "USER_NOT_FOUND", "Пользователь не найден");
+        }
+
+        if (request.CounterpartyId is { } counterpartyId)
+        {
+            var kind = await db.Counterparties.Where(x => x.Id == counterpartyId)
+                .Select(x => (CounterpartyKind?)x.Kind).FirstOrDefaultAsync(cancellationToken);
+            if (kind is null)
+            {
+                return new MovementResult(false, "COUNTERPARTY_NOT_FOUND", "Контрагент не найден");
+            }
+
+            var expected = request.Type == MovementType.Receipt ? CounterpartyKind.Supplier : CounterpartyKind.Customer;
+            if (kind != expected)
+            {
+                return new MovementResult(false, "COUNTERPARTY_KIND_MISMATCH",
+                    request.Type == MovementType.Receipt ? "Для прихода нужен поставщик" : "Для расхода нужен покупатель");
+            }
         }
 
         var ids = merged.Select(x => x.ProductId).ToList();
@@ -84,10 +125,22 @@ public class MovementService
             Lines = merged.Select(x => new MovementLine { ProductId = x.ProductId, Quantity = x.Quantity }).ToList()
         };
         db.MovementDocuments.Add(document);
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // Параллельный запрос с тем же DocumentId успел раньше: транзакция откатится при освобождении
+            return new MovementResult(false, "DUPLICATE_DOCUMENT", "Документ с таким идентификатором уже проведён");
+        }
+
+        var balances = await db.StockBalances.AsNoTracking()
+            .Where(x => ids.Contains(x.ProductId))
+            .ToDictionaryAsync(x => x.ProductId, x => x.Quantity, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return new MovementResult(true, null, "Документ проведён", documentId, number);
+        return new MovementResult(true, null, "Документ проведён", documentId, number, balances);
     }
 
     public async Task<List<JournalRow>> GetJournalAsync(MovementType? type = null, int take = 100, CancellationToken cancellationToken = default)
