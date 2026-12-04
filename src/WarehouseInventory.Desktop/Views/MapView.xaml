@@ -112,7 +112,7 @@
                         <ColumnDefinition Width="{Binding EmptyPart}"/>
                     </Grid.ColumnDefinitions>
                     <Grid.Background>
-                        <SolidColorBrush Color="#1E2142"/>
+                        <SolidColorBrush Color="#EEF0F8"/>
                     </Grid.Background>
                     <Border Background="{Binding Status, Converter={StaticResource StatusBrush}}"/>
                 </Grid>
