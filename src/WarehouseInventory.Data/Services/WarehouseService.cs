@@ -89,6 +89,11 @@ public class WarehouseService
             return new OperationResult(false, "Укажите код ячейки и вместимость больше нуля");
         }
 
+        if (value.Length > 10 || capacity > MovementService.MaxQuantity || decimal.Round(capacity, 3) != capacity)
+        {
+            return new OperationResult(false, "Код ячейки до 10 символов, вместимость — не более 3 знаков после запятой");
+        }
+
         await using var db = _factory.Create();
         if (await db.Cells.AnyAsync(x => x.WarehouseId == warehouseId && x.Code == value, cancellationToken))
         {

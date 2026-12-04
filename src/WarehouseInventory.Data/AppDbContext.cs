@@ -52,6 +52,7 @@ public class AppDbContext : DbContext
             e.Property(x => x.Code).HasMaxLength(10);
             e.Property(x => x.Capacity).HasPrecision(12, 3);
             e.HasIndex(x => new { x.WarehouseId, x.Code }).IsUnique();
+            e.ToTable(t => t.HasCheckConstraint("CK_Cells_Capacity", "\"Capacity\" > 0"));
             e.HasOne(x => x.Warehouse).WithMany(x => x.Cells).HasForeignKey(x => x.WarehouseId);
         });
 
@@ -63,6 +64,9 @@ public class AppDbContext : DbContext
             e.Property(x => x.Barcode).HasMaxLength(20);
             e.Property(x => x.MinQuantity).HasPrecision(12, 3);
             e.HasIndex(x => x.Sku).IsUnique();
+            // Одна ячейка — один товар (несколько NULL допустимы)
+            e.HasIndex(x => x.CellId).IsUnique();
+            e.ToTable(t => t.HasCheckConstraint("CK_Products_MinQuantity", "\"MinQuantity\" >= 0"));
             e.HasOne(x => x.Category).WithMany(x => x.Products).HasForeignKey(x => x.CategoryId);
             e.HasOne(x => x.Cell).WithMany().HasForeignKey(x => x.CellId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.Balance).WithOne(x => x.Product).HasForeignKey<StockBalance>(x => x.ProductId);
@@ -95,6 +99,7 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<MovementLine>(e =>
         {
             e.Property(x => x.Quantity).HasPrecision(12, 3);
+            e.ToTable(t => t.HasCheckConstraint("CK_MovementLines_Quantity", "\"Quantity\" > 0"));
             e.HasOne(x => x.Document).WithMany(x => x.Lines).HasForeignKey(x => x.DocumentId);
             e.HasOne(x => x.Product).WithMany().HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Restrict);
         });

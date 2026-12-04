@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using WarehouseInventory.Data.Entities;
 
 namespace WarehouseInventory.Data.Services;
@@ -111,7 +112,22 @@ public class CatalogService
             return new OperationResult(false, "Эта ячейка уже занята другим товаром");
         }
 
-        var existing = await db.Products.FirstOrDefaultAsync(x => x.Id == product.Id, cancellationToken);
+        if (product.CellId is { } cellId && !await db.Cells.AnyAsync(x => x.Id == cellId, cancellationToken))
+        {
+            return new OperationResult(false, "Выбранная ячейка не найдена");
+        }
+
+        var existing = await db.Products.Include(x => x.Balance).FirstOrDefaultAsync(x => x.Id == product.Id, cancellationToken);
+        if (existing is not null && existing.CellId != product.CellId)
+        {
+            // Остаток привязан к ячейке: переносить товар можно только пустым, иначе нужна операция движения
+            var balance = existing.Balance?.Quantity ?? 0m;
+            if (balance > 0)
+            {
+                return new OperationResult(false, "Нельзя сменить ячейку: на остатке есть товар. Сначала отгрузите его");
+            }
+        }
+
         if (existing is null)
         {
             db.Products.Add(new Product
@@ -138,7 +154,20 @@ public class CatalogService
             existing.Barcode = product.Barcode;
         }
 
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg)
+        {
+            return new OperationResult(false, pg.ConstraintName switch
+            {
+                "IX_Products_CellId" => "Эта ячейка уже занята другим товаром",
+                "IX_Products_Sku" => "Товар с таким артикулом уже есть",
+                _ => "Такая запись уже существует"
+            });
+        }
+
         return new OperationResult(true, "Товар сохранён");
     }
 
