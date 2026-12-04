@@ -25,7 +25,11 @@ public class MainViewModel : ObservableObject
             ["reports"] = new ReportsViewModel()
         };
 
-        LogoutCommand = new RelayCommand(_ => LogoutRequested?.Invoke());
+        LogoutCommand = new RelayCommand(_ =>
+        {
+            Stop();
+            LogoutRequested?.Invoke();
+        });
         UpdateClock();
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
         _timer.Tick += (_, _) => UpdateClock();
@@ -33,6 +37,9 @@ public class MainViewModel : ObservableObject
     }
 
     public event Action? LogoutRequested;
+
+    /// <summary>Останавливает таймер часов: иначе после выхода он продолжает работать и держит модель в памяти.</summary>
+    public void Stop() => _timer.Stop();
 
     public User User { get; }
 

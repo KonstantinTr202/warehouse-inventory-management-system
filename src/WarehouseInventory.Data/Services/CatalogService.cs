@@ -75,13 +75,18 @@ public class CatalogService
     }
 
     public async Task<OperationResult> SaveProductAsync(Product product, CancellationToken cancellationToken = default)
+        => await SaveProductAsync(product, null, cancellationToken);
+
+    /// <summary>Сохраняет товар; новая категория создаётся в той же транзакции, что и товар.</summary>
+    public async Task<OperationResult> SaveProductAsync(Product product, string? newCategoryName, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(product.Sku) || string.IsNullOrWhiteSpace(product.Name))
         {
             return new OperationResult(false, "Заполните артикул и название");
         }
 
-        if (product.CategoryId == Guid.Empty)
+        var newCategory = newCategoryName?.Trim();
+        if (product.CategoryId == Guid.Empty && string.IsNullOrEmpty(newCategory))
         {
             return new OperationResult(false, "Выберите категорию");
         }
@@ -101,6 +106,18 @@ public class CatalogService
         product.Barcode = product.Barcode.Trim();
 
         await using var db = _factory.Create();
+        if (!string.IsNullOrEmpty(newCategory))
+        {
+            var category = await db.Categories.FirstOrDefaultAsync(x => x.Name == newCategory, cancellationToken);
+            if (category is null)
+            {
+                category = new Category { Name = newCategory };
+                db.Categories.Add(category);
+            }
+
+            product.CategoryId = category.Id;
+        }
+
         if (await db.Products.AnyAsync(x => x.Sku == product.Sku && x.Id != product.Id, cancellationToken))
         {
             return new OperationResult(false, "Товар с таким артикулом уже есть");

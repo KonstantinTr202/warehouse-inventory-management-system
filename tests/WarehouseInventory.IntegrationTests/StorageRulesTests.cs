@@ -116,4 +116,30 @@ public class StorageRulesTests
 
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
     }
+
+    [Fact]
+    public async Task SaveProduct_WithNewCategory_CreatesBothInOneTransaction()
+    {
+        var name = $"Категория-{Guid.NewGuid().ToString("N")[..6]}";
+        var product = new Product { Sku = $"N-{Guid.NewGuid().ToString("N")[..6]}", Name = "С новой категорией" };
+
+        var result = await _catalog.SaveProductAsync(product, name);
+
+        Assert.True(result.Success, result.Message);
+        await using var db = _fixture.Factory.Create();
+        Assert.True(await db.Categories.AnyAsync(x => x.Name == name));
+    }
+
+    [Fact]
+    public async Task SaveProduct_WithNewCategoryAndDuplicateSku_LeavesNoCategory()
+    {
+        var (existing, _) = await CreateAsync(0);
+        var name = $"Категория-{Guid.NewGuid().ToString("N")[..6]}";
+
+        var result = await _catalog.SaveProductAsync(new Product { Sku = existing.Sku, Name = "Дубль артикула" }, name);
+
+        Assert.False(result.Success);
+        await using var db = _fixture.Factory.Create();
+        Assert.False(await db.Categories.AnyAsync(x => x.Name == name));
+    }
 }

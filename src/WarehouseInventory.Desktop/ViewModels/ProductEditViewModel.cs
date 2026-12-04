@@ -156,18 +156,6 @@ public class ProductEditViewModel : ObservableObject
         }
 
         var categoryId = Category?.Id ?? Guid.Empty;
-        if (!string.IsNullOrWhiteSpace(NewCategory))
-        {
-            var created = await AppServices.Catalog.SaveCategoryAsync(NewCategory);
-            if (!created.Success)
-            {
-                Error = created.Message;
-                return;
-            }
-
-            var all = await AppServices.Catalog.GetCategoriesAsync();
-            categoryId = all.First(x => x.Name == NewCategory.Trim()).Id;
-        }
 
         var product = new Product
         {
@@ -181,7 +169,7 @@ public class ProductEditViewModel : ObservableObject
             Barcode = Barcode ?? string.Empty
         };
 
-        var result = await AppServices.Catalog.SaveProductAsync(product);
+        var result = await AppServices.Catalog.SaveProductAsync(product, NewCategory);
         if (!result.Success)
         {
             Error = result.Message;
