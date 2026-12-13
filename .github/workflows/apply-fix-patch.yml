@@ -1,0 +1,28 @@
+name: apply-fix-patch
+
+on:
+  push:
+    branches: [fix/issues-12-21]
+    paths: ['fix-issues.patch']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          set -e
+          git config user.name "${{ github.actor }}"
+          git config user.email "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
+          test -f fix-issues.patch
+          git apply --index --whitespace=nowarn fix-issues.patch || git apply --index --3way --whitespace=nowarn fix-issues.patch
+          git rm -q fix-issues.patch
+          git commit -m "fix: исправления по issues #12-#21"
+          git push origin HEAD:fix/issues-12-21
