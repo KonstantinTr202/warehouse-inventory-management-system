@@ -124,7 +124,8 @@ public class CatalogService
             product.CategoryId = category.Id;
         }
 
-        if (await db.Products.AnyAsync(x => x.Sku == product.Sku && x.Id != product.Id, cancellationToken))
+        // Артикул уникален без учёта регистра: «t-01» и «T-01» — один и тот же товар
+        if (await db.Products.AnyAsync(x => x.Sku.ToUpper() == product.Sku && x.Id != product.Id, cancellationToken))
         {
             return new OperationResult(false, "Товар с таким артикулом уже есть");
         }
