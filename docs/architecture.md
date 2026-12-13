@@ -9,8 +9,8 @@
 | Проект | Роль |
 |--------|------|
 | `WarehouseInventory.Desktop` | Клиент WPF. Экраны (`Views`), логика экранов (`ViewModels`), тёмная тема, штрихкод EAN-13 и график как собственные элементы управления |
-| `WarehouseInventory.Api` | Web API для внешних систем: `POST /api/Movement/receipt` и `POST /api/Movement/shipment` |
-| `WarehouseInventory.Contracts` | Запросы, результат и интерфейс `IStockUpdateService`, общий для API и слоя данных |
+| `WarehouseInventory.Api` | Web API для внешних систем: вход по JWT, приход и отгрузка, чтение каталога, остатков, истории, отчётов ([api.md](api.md)) |
+| `WarehouseInventory.Contracts` | Внутренний контракт `IStockUpdateService` и DTO прихода/отгрузки между API и слоем данных |
 | `WarehouseInventory.Data` | Сущности, `AppDbContext`, сервисы, создание базы и начальные данные |
 | `tests/*` | Модульные и интеграционные тесты |
 
@@ -25,17 +25,33 @@
 | Movement | `MovementService`, `DbStockUpdateService` |
 | Counterparty | `CounterpartyService` |
 
-Дополнительно есть `AuthService` (вход, хеш пароля `PasswordHasher`) и `ReportService` (оборотная ведомость и график).
+Дополнительно:
+
+| Компонент | Ответственность |
+|-----------|-----------------|
+| `AuthService`, `PasswordHasher` | вход по логину и паролю, хеш PBKDF2, только активные пользователи |
+| `Api/Auth/TokenService`, `JwtOptions` | выпуск JWT (Id пользователя, логин, роль), параметры подписи |
+| `ReportService` | оборотная ведомость (начальный/конечный остаток), график по одной единице измерения |
+| `DatabaseInitializer` | создание базы, миграции, справочные и демо-данные, первый администратор |
+
+Направление зависимостей: `Desktop → Data → Contracts`, `Api → Data → Contracts`. Внешнее HTTP API и внутренний контракт `IStockUpdateService` — разные уровни: API принимает HTTP-запросы и вызывает `IStockUpdateService`, а тот — `MovementService`.
+
+## Реализовано и запланировано
+
+Состояние требований — в [таблице прослеживаемости](requirements-traceability.md). Инвентаризация, резервирование и отмена проведения реализованы в `MovementService` (`RegisterInventoryAsync`, `ReserveAsync`/`ReleaseReservationAsync`, `CancelAsync`).
 
 ## Как проводится движение
 
 Центральный сервис — `MovementService`. Приход и отгрузка идут одним методом `RegisterAsync` внутри транзакции:
 
-1. проверяется, что товар существует и количество больше нуля;
-2. для прихода проверяется, что товар поместится в свою ячейку (`CELL_OVERFLOW`);
-3. остаток меняется одним запросом `UPDATE ... WHERE Quantity >= n`, поэтому два одновременных списания не уведут остаток в минус (`INSUFFICIENT_STOCK`);
-4. создаётся документ с номером `ПР-000001` или `РС-000001` и строки документа;
-5. повторный документ с тем же идентификатором отклоняется (`DUPLICATE_DOCUMENT`).
+1. проверяются тип, комментарий и количество каждой строки; одинаковые товары объединяются, и **итог по товару проверяется повторно** (лимит 999 999 999,999, переполнение);
+2. открывается транзакция; повторный документ с тем же Id отклоняется (`DUPLICATE_DOCUMENT`);
+3. проверяется, что пользователь существует и **активен** (`USER_INACTIVE`), контрагент нужного типа;
+4. строки товаров блокируются `SELECT … FOR UPDATE` в порядке возрастания Id — одновременные документы с пересекающимися товарами выстраиваются в очередь без взаимных блокировок, а смена ячейки ждёт окончания проведения;
+5. приход: у товара должна быть ячейка (`CELL_NOT_ASSIGNED`) и хватать вместимости (`CELL_OVERFLOW`); отгрузка: `UPDATE … WHERE Quantity >= n` (`INSUFFICIENT_STOCK`);
+6. номер `ПР-000001`/`РС-000001` берётся из PostgreSQL Sequence, документ и строки сохраняются, транзакция фиксируется;
+7. взаимная блокировка или конфликт сериализации возвращаются как `CONCURRENCY_CONFLICT` (документ не проведён);
+8. результат пишется в журнал через `ILogger<MovementService>` (номер, тип, число строк, пользователь, контрагент; отказы — с кодом ошибки).
 
 От отрицательных остатков защищает и сама база: у таблицы `StockBalances` есть ограничение `CHECK (Quantity >= 0)`.
 
@@ -49,4 +65,6 @@
 
 ![Варианты использования](diagrams/use-case.png)
 
-Решения по архитектуре: [ADR-001](decisions/ADR-001-modular-architecture.md), [ADR-002](decisions/ADR-002-negative-stock-prevention.md).
+> Актуальные диаграммы (архитектура, классы, ER, последовательности, варианты использования) — в [diagrams/diagrams.md](diagrams/diagrams.md). Файлы `diagrams/*.png` относятся к предыдущей версии и сохранены как исторические.
+
+Решения по архитектуре: [ADR-001](decisions/ADR-001-modular-architecture.md) … [ADR-008](decisions/ADR-008-one-product-one-cell.md) в каталоге `decisions/`.

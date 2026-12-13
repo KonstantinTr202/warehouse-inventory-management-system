@@ -56,13 +56,16 @@ public class JournalItem
 
     public string Summary => Row.Summary;
 
-    public string Total => Row.TotalQuantity.ToString("0.###");
+    /// <summary>Количество по единицам измерения: разные единицы не складываются.</summary>
+    public string Total => Row.TotalText;
 
     public string Number => Row.Number;
 
     public string CounterpartyName => Row.CounterpartyName;
 
-    public string TypeName => Row.Type == MovementType.Receipt ? "Приход" : "Расход";
+    public string TypeName => Row.IsCancelled
+        ? "Отменён"
+        : (Row.IsInventory ? "Инв. " : string.Empty) + (Row.Type == MovementType.Receipt ? "Приход" : "Расход");
 
     public string UserName => Row.UserName;
 }

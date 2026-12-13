@@ -1,6 +1,44 @@
 # Контракты взаимодействия модулей
 
-> **Статус реализации.** Контракт реализован: `AddStockAsync` и `DeductStockAsync` работают с PostgreSQL через `DbStockUpdateService`, маршруты `POST /api/Movement/receipt` и `POST /api/Movement/shipment` сохраняют документы и проверяют товар, склад, количество и остаток. Маршруты `/internal/stock/...` ниже — схемы взаимодействия, а не реальные HTTP-адреса. Подробнее: [описание API](api.md) и [README](../README.md).
+## Актуальный контракт (текущая версия)
+
+> Протоколы № 1 и № 2 ниже — **исходное проектирование этапа 1**, сохранённое для прослеживаемости. Маршруты `/internal/stock/...` в них — схемы, а не реальные адреса. Фактическая реализация описана в этом разделе и в [api.md](api.md).
+
+### Внутренний контракт и внешнее API
+
+| Уровень | Где | Кто вызывает | Назначение |
+|---------|-----|--------------|------------|
+| Внешнее HTTP API | `WarehouseInventory.Api` (`MovementController`, `ReadController`, `ReportsController`, `AuthController`) | внешние системы по HTTP + JWT | см. [api.md](api.md) |
+| Внутренний контракт | `WarehouseInventory.Contracts.IStockUpdateService` | `MovementController` → реализация `DbStockUpdateService` (слой `Data`) | проведение прихода/отгрузки одной позиции |
+| Бизнес-логика | `MovementService.RegisterAsync` | `DbStockUpdateService` **и** WPF-клиент | единые правила проведения документов |
+
+Направление вызовов: `Api → Contracts (интерфейс) → Data (DbStockUpdateService) → MovementService → PostgreSQL`. WPF-клиент вызывает `MovementService` напрямую ([ADR-007](decisions/ADR-007-direct-db-client.md)). В исходной схеме инициатором был `MovementModule`, получателем — `InventoryModule`; в реализации учёт остатков и документы объединены в `MovementService`, чтобы менять их в одной транзакции ([ADR-006](decisions/ADR-006-modules-in-data-project.md)).
+
+### Сигнатура
+
+```csharp
+public interface IStockUpdateService
+{
+    Task<StockUpdateResult> AddStockAsync(AddStockRequest request, Guid? userId, CancellationToken cancellationToken);
+    Task<StockUpdateResult> DeductStockAsync(DeductStockRequest request, Guid? userId, CancellationToken cancellationToken);
+}
+
+public record AddStockRequest(Guid ItemId, Guid WarehouseId, decimal Quantity, Guid MovementDocumentId,
+    Guid? CounterpartyId = null, string? Comment = null);
+public record DeductStockRequest(Guid ItemId, Guid WarehouseId, decimal Quantity, Guid MovementDocumentId,
+    string? Comment, Guid? CounterpartyId = null);
+public record StockUpdateResult(bool Success, decimal NewBalance, string? ErrorCode, string? DocumentNumber = null);
+```
+
+- `userId` — Id пользователя из JWT (claim `NameIdentifier`), сохраняется в `MovementDocuments.UserId`. Пользователь должен существовать и быть активным (`USER_NOT_FOUND`, `USER_INACTIVE`).
+- `CounterpartyId` необязателен; если указан, тип должен соответствовать операции (`COUNTERPARTY_KIND_MISMATCH`).
+- Ошибки возвращаются кодом в `ErrorCode`, исключения — только для `null`-запроса (`ArgumentNullException`) и отмены (`OperationCanceledException`). Коды и HTTP-статусы — в [api.md](api.md#коды-ошибок-и-http-статусы).
+- Повтор с тем же `MovementDocumentId` не проводит документ второй раз (`DUPLICATE_DOCUMENT`).
+- Версия контракта: **2** (добавлены `userId`, `CounterpartyId`, `Comment` у прихода, `DocumentNumber`). Версия 1 — протоколы ниже.
+
+---
+
+## Исходное проектирование (этап 1)
 
 В этом документе описаны протоколы взаимодействия между модулями системы учёта товаров на складе.
 

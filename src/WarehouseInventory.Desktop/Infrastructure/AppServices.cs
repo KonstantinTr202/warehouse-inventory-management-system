@@ -35,6 +35,17 @@ public static class AppServices
         Movements = new MovementService(Factory);
         Reports = new ReportService(Factory);
 
-        await new DatabaseInitializer(Factory).InitializeAsync(DateTime.UtcNow);
+        // Демо-данные (учётки admin/store, товары, история) создаются только по явному флагу
+        // WAREHOUSE_Seed__DemoData=true. По умолчанию — рабочий режим без демо-пользователей.
+        var seedDemo = bool.TryParse(configuration["Seed:DemoData"], out var demo) && demo;
+        var initializer = new DatabaseInitializer(Factory);
+        await initializer.InitializeAsync(DateTime.UtcNow, seedDemoData: seedDemo);
+
+        var adminLogin = configuration["Seed:AdminLogin"];
+        var adminPassword = configuration["Seed:AdminPassword"];
+        if (!string.IsNullOrWhiteSpace(adminLogin) && !string.IsNullOrEmpty(adminPassword))
+        {
+            await initializer.EnsureFirstAdministratorAsync(adminLogin, adminPassword);
+        }
     }
 }

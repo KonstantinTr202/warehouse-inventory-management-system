@@ -9,6 +9,8 @@
                 <TextBlock Text="{Binding Count}" Style="{StaticResource Number}" FontSize="15" Margin="0,12,0,0"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                <Button Content="Отменить документ" Style="{StaticResource DangerButton}" Margin="0,0,8,0" Command="{Binding CancelCommand}" Visibility="{Binding IsAdmin, Converter={StaticResource BoolVisible}}"/>
+                <Button Content="Открыть документ" Style="{StaticResource QuietButton}" Margin="0,0,8,0" Command="{Binding ViewCommand}"/>
                 <Button Content="Отгрузить" Style="{StaticResource QuietButton}" Margin="0,0,8,0" Command="{Binding ShipmentCommand}"/>
                 <Button Content="Принять товар" Command="{Binding ReceiptCommand}"/>
             </StackPanel>
@@ -26,7 +28,7 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="200"/>
                 <ColumnDefinition Width="140"/>
-                <ColumnDefinition Width="90"/>
+                <ColumnDefinition Width="150"/>
             </Grid.ColumnDefinitions>
             <TextBlock Text="ДОКУМЕНТ" Style="{StaticResource Muted}"/>
             <TextBlock Grid.Column="1" Text="ВРЕМЯ" Style="{StaticResource Muted}"/>
@@ -36,7 +38,7 @@
             <TextBlock Grid.Column="5" Text="СОТРУДНИК" Style="{StaticResource Muted}"/>
             <TextBlock Grid.Column="6" Text="КОЛ-ВО" Style="{StaticResource Muted}" HorizontalAlignment="Right"/>
         </Grid>
-        <ListBox ItemsSource="{Binding Items}" ItemContainerStyle="{StaticResource RowItem}">
+        <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" ItemContainerStyle="{StaticResource RowItem}" MouseDoubleClick="OnRowDoubleClick">
             <ListBox.ItemTemplate>
                 <DataTemplate>
                     <Grid Height="44" Margin="0,0,18,0">
@@ -47,7 +49,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="200"/>
                             <ColumnDefinition Width="140"/>
-                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="150"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{Binding Number}" Style="{StaticResource Number}" VerticalAlignment="Center"/>
                         <TextBlock Grid.Column="1" Text="{Binding Time}" Style="{StaticResource Number}" VerticalAlignment="Center"/>

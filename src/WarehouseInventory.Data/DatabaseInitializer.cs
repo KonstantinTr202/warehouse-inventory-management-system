@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 using WarehouseInventory.Data.Entities;
 using WarehouseInventory.Data.Services;
 
@@ -16,15 +17,24 @@ public class DatabaseInitializer
     }
 
     private const long LockKey = 7_302_001;
+    private const long AdminLockKey = 7_302_002;
 
-    public async Task InitializeAsync(DateTime today, bool seedDemoData = true, CancellationToken cancellationToken = default)
+    /// <summary>Логины и пароли демонстрационных учётных записей. В рабочем окружении их быть не должно.</summary>
+    public static readonly IReadOnlyList<(string Login, string Password)> DemoCredentials =
+    [
+        ("admin", "Admin123"),
+        ("store", "Store123")
+    ];
+
+    /// <summary>
+    /// Создаёт базу (если её нет), применяет миграции и добавляет обязательные справочные данные.
+    /// Демонстрационные данные (пользователи, товары, история) добавляются только при <paramref name="seedDemoData"/> = true.
+    /// По умолчанию демо-данные НЕ создаются: так безопасно для рабочего окружения.
+    /// </summary>
+    public async Task InitializeAsync(DateTime today, bool seedDemoData = false, CancellationToken cancellationToken = default)
     {
         await using var db = _factory.Create();
-        var creator = db.GetService<IRelationalDatabaseCreator>();
-        if (!await creator.ExistsAsync(cancellationToken))
-        {
-            await creator.CreateAsync(cancellationToken);
-        }
+        await EnsureDatabaseAsync(db, cancellationToken);
 
         await db.Database.OpenConnectionAsync(cancellationToken);
         try
@@ -34,6 +44,7 @@ public class DatabaseInitializer
             try
             {
                 await MigrateAsync(db, cancellationToken);
+                await SeedReferenceAsync(db, cancellationToken);
                 if (seedDemoData)
                 {
                     await SeedDemoAsync(db, today, cancellationToken);
@@ -50,33 +61,108 @@ public class DatabaseInitializer
         }
     }
 
-    /// <summary>Создаёт первого администратора, только если в базе ещё нет ни одного.</summary>
-    public async Task<bool> EnsureFirstAdministratorAsync(string login, string password, string fullName = "Администратор", CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Advisory lock берётся внутри самой базы, поэтому до него базы может ещё не быть.
+    /// Если два процесса одновременно увидели, что базы нет, второй CREATE DATABASE завершится ошибкой
+    /// duplicate_database (или нарушением уникальности pg_database) — это не ошибка, база уже создана соседом.
+    /// </summary>
+    private static async Task EnsureDatabaseAsync(AppDbContext db, CancellationToken cancellationToken)
     {
-        await using var db = _factory.Create();
-        if (await db.Users.AnyAsync(x => x.Role == UserRole.Administrator, cancellationToken))
+        var creator = db.GetService<IRelationalDatabaseCreator>();
+        if (await creator.ExistsAsync(cancellationToken))
         {
-            return false;
+            return;
         }
 
-        db.Users.Add(new User
-        {
-            Login = login.Trim(),
-            PasswordHash = PasswordHasher.Hash(password),
-            FullName = fullName,
-            Role = UserRole.Administrator
-        });
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            await creator.CreateAsync(cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.DuplicateDatabase or PostgresErrorCodes.UniqueViolation)
         {
-            // Параллельный старт уже создал пользователя с таким логином
-            return false;
+            // Базу параллельно создал другой экземпляр приложения
         }
 
-        return true;
+        if (!await creator.ExistsAsync(cancellationToken))
+        {
+            throw new InvalidOperationException("Не удалось создать базу данных");
+        }
+    }
+
+    /// <summary>
+    /// Создаёт первого администратора, только если в базе ещё нет ни одного.
+    /// Проверка и вставка выполняются под advisory lock: два одновременных запуска с разными логинами
+    /// не создадут двух «первых» администраторов.
+    /// </summary>
+    public async Task<bool> EnsureFirstAdministratorAsync(string login, string password, string fullName = "Администратор", CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(login))
+        {
+            throw new ArgumentException("Не задан логин первого администратора", nameof(login));
+        }
+
+        if (string.IsNullOrEmpty(password) || password.Length < 8)
+        {
+            throw new ArgumentException("Пароль первого администратора должен быть не короче 8 символов", nameof(password));
+        }
+
+        if (DemoCredentials.Any(x => x.Password == password))
+        {
+            throw new ArgumentException("Нельзя использовать пароль демонстрационной учётной записи", nameof(password));
+        }
+
+        await using var db = _factory.Create();
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync($"SELECT pg_advisory_lock({AdminLockKey})", cancellationToken);
+            try
+            {
+                if (await db.Users.AnyAsync(x => x.Role == UserRole.Administrator, cancellationToken))
+                {
+                    return false;
+                }
+
+                db.Users.Add(new User
+                {
+                    Login = login.Trim(),
+                    PasswordHash = PasswordHasher.Hash(password),
+                    FullName = fullName,
+                    Role = UserRole.Administrator
+                });
+                try
+                {
+                    await db.SaveChangesAsync(cancellationToken);
+                }
+                catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+                {
+                    // Логин уже занят (например, кладовщиком с тем же логином)
+                    throw new InvalidOperationException($"Логин «{login.Trim()}» уже занят, первый администратор не создан", ex);
+                }
+
+                return true;
+            }
+            finally
+            {
+                await db.Database.ExecuteSqlRawAsync($"SELECT pg_advisory_unlock({AdminLockKey})", CancellationToken.None);
+            }
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
+    /// <summary>Есть ли в базе активная учётная запись с демонстрационным логином и паролем.</summary>
+    public async Task<bool> HasDemoCredentialsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = _factory.Create();
+        var logins = DemoCredentials.Select(x => x.Login).ToList();
+        var users = await db.Users.AsNoTracking()
+            .Where(x => x.IsActive && logins.Contains(x.Login))
+            .Select(x => new { x.Login, x.PasswordHash })
+            .ToListAsync(cancellationToken);
+        return users.Any(u => DemoCredentials.Any(d => d.Login == u.Login && PasswordHasher.Verify(d.Password, u.PasswordHash)));
     }
 
     private static async Task MigrateAsync(AppDbContext db, CancellationToken cancellationToken)
@@ -106,10 +192,58 @@ public class DatabaseInitializer
         return exists;
     }
 
+    /// <summary>
+    /// Обязательные справочные данные: категории и склады с ячейками. Нужны, чтобы в пустой рабочей базе
+    /// можно было завести товар и провести приход. Добавляются один раз, повторный запуск ничего не дублирует.
+    /// </summary>
+    private static async Task SeedReferenceAsync(AppDbContext db, CancellationToken cancellationToken)
+    {
+        var hasCategories = await db.Categories.AnyAsync(cancellationToken);
+        var hasWarehouses = await db.Warehouses.AnyAsync(cancellationToken);
+        if (hasCategories && hasWarehouses)
+        {
+            return;
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        if (!hasCategories)
+        {
+            db.Categories.AddRange(CreateCategories().Values);
+        }
+
+        if (!hasWarehouses)
+        {
+            db.Warehouses.AddRange(CreateWarehouses());
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        db.ChangeTracker.Clear();
+    }
+
+    /// <summary>Демонстрационные данные для учебной базы: только в совсем пустую базу (нет пользователей и товаров).</summary>
     private static async Task SeedDemoAsync(AppDbContext db, DateTime today, CancellationToken cancellationToken)
     {
-        if (await db.Users.AnyAsync(cancellationToken))
+        if (await db.Users.AnyAsync(cancellationToken) || await db.Products.AnyAsync(cancellationToken))
         {
+            return;
+        }
+
+        var categories = await db.Categories.ToDictionaryAsync(x => x.Name, cancellationToken);
+        foreach (var (name, category) in CreateCategories())
+        {
+            if (!categories.ContainsKey(name))
+            {
+                categories[name] = category;
+                db.Categories.Add(category);
+            }
+        }
+
+        var warehouses = await db.Warehouses.Include(x => x.Cells).OrderBy(x => x.Name).ToListAsync(cancellationToken);
+        var cells = warehouses.Select(w => w.Cells.OrderBy(c => c.Code).ToList()).ToList();
+        if (cells.Count < 2 || cells[0].Count < 15 || cells[1].Count < 15)
+        {
+            // Структура складов уже изменена пользователем: демо-товары не раскладываем
             return;
         }
 
@@ -117,14 +251,10 @@ public class DatabaseInitializer
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
         var users = CreateUsers();
-        var categories = CreateCategories();
-        var warehouses = CreateWarehouses();
         var counterparties = CreateCounterparties();
-        var products = CreateProducts(categories, warehouses);
+        var products = CreateProducts(categories, cells);
 
         db.Users.AddRange(users);
-        db.Categories.AddRange(categories.Values);
-        db.Warehouses.AddRange(warehouses);
         db.Counterparties.AddRange(counterparties);
         db.Products.AddRange(products);
         await db.SaveChangesAsync(cancellationToken);
@@ -199,7 +329,7 @@ public class DatabaseInitializer
         ];
     }
 
-    private static List<Product> CreateProducts(Dictionary<string, Category> categories, List<Warehouse> warehouses)
+    private static List<Product> CreateProducts(Dictionary<string, Category> categories, List<List<Cell>> warehouses)
     {
         var items = new (string Sku, string Name, string Category, string Unit, decimal Min, int Warehouse)[]
         {
@@ -239,7 +369,7 @@ public class DatabaseInitializer
         var list = new List<Product>();
         foreach (var item in items)
         {
-            var cell = warehouses[item.Warehouse].Cells[cursor[item.Warehouse]++];
+            var cell = warehouses[item.Warehouse][cursor[item.Warehouse]++];
             list.Add(new Product
             {
                 Sku = item.Sku,

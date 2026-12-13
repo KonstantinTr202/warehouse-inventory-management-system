@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    NU1903: транзитивный пакет Microsoft.Bcl.Cryptography (через JwtBearer / Mvc.Testing) помечен NuGet Audit.
+    Предупреждение остаётся видимым в логе сборки, но не превращается в ошибку при -warnaserror,
+    пока вышестоящие пакеты не обновят зависимость.
+  -->
+  <PropertyGroup>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1903</WarningsNotAsErrors>
+    <MSBuildWarningsNotAsErrors>$(MSBuildWarningsNotAsErrors);NU1903</MSBuildWarningsNotAsErrors>
+  </PropertyGroup>
+</Project>

@@ -16,33 +16,10 @@ public class MovementServiceTests
         _service = new MovementService(fixture.Factory);
     }
 
-    private async Task<Product> CreateProductAsync(decimal quantity, decimal capacity = 100)
-    {
-        await using var db = _fixture.Factory.Create();
-        var category = await db.Categories.FirstAsync();
-        var warehouse = await db.Warehouses.FirstAsync();
-        var code = $"T-{Guid.NewGuid().ToString("N")[..6]}";
-        var cell = new Cell { WarehouseId = warehouse.Id, Code = code, Capacity = capacity };
-        var product = new Product
-        {
-            Sku = code,
-            Name = "Тестовый товар",
-            CategoryId = category.Id,
-            CellId = cell.Id,
-            MinQuantity = 5,
-            Balance = new StockBalance { Quantity = quantity }
-        };
-        db.Cells.Add(cell);
-        db.Products.Add(product);
-        await db.SaveChangesAsync();
-        return product;
-    }
+    private Task<Product> CreateProductAsync(decimal quantity, decimal capacity = 100)
+        => _fixture.CreateProductAsync(quantity, capacity);
 
-    private async Task<decimal> GetBalanceAsync(Guid productId)
-    {
-        await using var db = _fixture.Factory.Create();
-        return await db.StockBalances.Where(x => x.ProductId == productId).Select(x => x.Quantity).FirstAsync();
-    }
+    private Task<decimal> GetBalanceAsync(Guid productId) => _fixture.GetBalanceAsync(productId);
 
     [Fact]
     public async Task Register_Receipt_IncreasesBalance()
@@ -190,10 +167,8 @@ public class MovementServiceTests
     public async Task Register_ReceiptFromCustomer_IsRejected()
     {
         var product = await CreateProductAsync(1);
-        await using var db = _fixture.Factory.Create();
-        var customer = await db.Counterparties.FirstAsync(x => x.Kind == CounterpartyKind.Customer);
 
-        var result = await _service.RegisterAsync(Receipt(product.Id, 1, counterpartyId: customer.Id));
+        var result = await _service.RegisterAsync(Receipt(product.Id, 1, counterpartyId: _fixture.CustomerId));
 
         Assert.Equal("COUNTERPARTY_KIND_MISMATCH", result.ErrorCode);
         Assert.Equal(1, await GetBalanceAsync(product.Id));
@@ -233,5 +208,115 @@ public class MovementServiceTests
         Assert.Single(results, x => x.Success);
         Assert.All(results.Where(x => !x.Success), x => Assert.Equal("DUPLICATE_DOCUMENT", x.ErrorCode));
         Assert.Equal(5, await GetBalanceAsync(product.Id));
+    }
+
+    // ---- Issue #13: целостность данных ----
+
+    [Fact]
+    public async Task Register_MergedLinesAboveMaxQuantity_IsRejected()
+    {
+        var product = await CreateProductAsync(0, MovementService.MaxQuantity);
+
+        // Каждая строка в пределах лимита, но вместе — больше 999 999 999,999
+        var result = await _service.RegisterAsync(new MovementRequest(MovementType.Receipt, null, null, null,
+        [
+            new MovementLineRequest(product.Id, 600_000_000m),
+            new MovementLineRequest(product.Id, 600_000_000m)
+        ]));
+
+        Assert.False(result.Success);
+        Assert.Equal("INVALID_QUANTITY", result.ErrorCode);
+        Assert.Equal(0, await GetBalanceAsync(product.Id));
+    }
+
+    [Fact]
+    public async Task Register_ManyMaxLinesOfOneProduct_IsRejectedWithoutException()
+    {
+        var product = await CreateProductAsync(0);
+        var lines = Enumerable.Range(0, 1_000)
+            .Select(_ => new MovementLineRequest(product.Id, MovementService.MaxQuantity))
+            .ToList();
+
+        var result = await _service.RegisterAsync(new MovementRequest(MovementType.Receipt, null, null, null, lines));
+
+        Assert.Equal("INVALID_QUANTITY", result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Register_InactiveUser_IsRejected()
+    {
+        var product = await CreateProductAsync(1);
+
+        var result = await _service.RegisterAsync(Receipt(product.Id, 1, userId: _fixture.InactiveUserId));
+
+        Assert.Equal("USER_INACTIVE", result.ErrorCode);
+        Assert.Equal(1, await GetBalanceAsync(product.Id));
+    }
+
+    [Fact]
+    public async Task Register_ActiveUser_IsSavedInDocument()
+    {
+        var product = await CreateProductAsync(1);
+
+        var result = await _service.RegisterAsync(Receipt(product.Id, 1, counterpartyId: _fixture.SupplierId, userId: _fixture.StorekeeperId));
+
+        Assert.True(result.Success, result.Message);
+        var document = await _service.GetDocumentAsync(result.DocumentId!.Value);
+        Assert.NotNull(document);
+        Assert.Equal("Тестовый кладовщик", document.UserName);
+        Assert.Equal("Тестовый поставщик", document.CounterpartyName);
+    }
+
+    [Fact]
+    public async Task Register_ParallelMultiLineDocumentsWithOverlappingProducts_KeepBalancesConsistent()
+    {
+        var a = await CreateProductAsync(1000, 10_000);
+        var b = await CreateProductAsync(1000, 10_000);
+
+        // Половина документов перечисляет товары в порядке A,B, половина — B,A: классический сценарий взаимной блокировки
+        var tasks = Enumerable.Range(0, 20).Select(i => _service.RegisterAsync(new MovementRequest(
+            MovementType.Shipment, null, null, null,
+            i % 2 == 0
+                ? [new MovementLineRequest(a.Id, 1), new MovementLineRequest(b.Id, 2)]
+                : [new MovementLineRequest(b.Id, 2), new MovementLineRequest(a.Id, 1)])));
+        var results = await Task.WhenAll(tasks);
+
+        Assert.All(results, x => Assert.True(x.Success, x.Message));
+        Assert.Equal(1000 - 20, await GetBalanceAsync(a.Id));
+        Assert.Equal(1000 - 40, await GetBalanceAsync(b.Id));
+    }
+
+    // ---- Issue #14: приход без ячейки ----
+
+    [Fact]
+    public async Task Register_ReceiptForProductWithoutCell_IsRejected()
+    {
+        var product = await _fixture.CreateProductAsync(0, withCell: false);
+
+        var result = await _service.RegisterAsync(Receipt(product.Id, 5));
+
+        Assert.False(result.Success);
+        Assert.Equal("CELL_NOT_ASSIGNED", result.ErrorCode);
+        Assert.Equal(0, await GetBalanceAsync(product.Id));
+    }
+
+    // ---- Issue #21: журнал не складывает разные единицы ----
+
+    [Fact]
+    public async Task Journal_TotalsAreGroupedByUnit()
+    {
+        var pieces = await _fixture.CreateProductAsync(0, 1000, "шт");
+        var kilos = await _fixture.CreateProductAsync(0, 1000, "кг");
+
+        var result = await _service.RegisterAsync(new MovementRequest(MovementType.Receipt, null, null, null,
+            [new MovementLineRequest(pieces.Id, 5), new MovementLineRequest(kilos.Id, 2.5m)]));
+
+        var row = (await _service.GetJournalAsync(MovementType.Receipt, 500)).Single(x => x.Id == result.DocumentId);
+        Assert.Equal(2, row.LineCount);
+        Assert.Equal(5, row.Totals.Single(x => x.Unit == "шт").Quantity);
+        Assert.Equal(2.5m, row.Totals.Single(x => x.Unit == "кг").Quantity);
+
+        var document = await _service.GetDocumentAsync(result.DocumentId!.Value);
+        Assert.Equal(2, document!.Lines.Count);
     }
 }

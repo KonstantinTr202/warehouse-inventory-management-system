@@ -18,6 +18,58 @@ public class ProductsViewModel : PageViewModel
         AddCommand = new AsyncCommand(_ => EditAsync(null));
         EditCommand = new AsyncCommand(_ => EditAsync(_selected), _ => _selected is not null);
         DeleteCommand = new AsyncCommand(_ => DeleteAsync(), _ => _selected is not null);
+        InventoryCommand = new AsyncCommand(_ => InventoryAsync(), _ => _selected is not null);
+        ReserveCommand = new AsyncCommand(_ => ReserveAsync(true), _ => _selected is not null);
+        ReleaseCommand = new AsyncCommand(_ => ReserveAsync(false), _ => _selected is not null && _selected.Reserved > 0);
+    }
+
+    /// <summary>Инвентаризация выбранного товара: ввод фактического количества.</summary>
+    public ICommand InventoryCommand { get; }
+
+    public ICommand ReserveCommand { get; }
+
+    public ICommand ReleaseCommand { get; }
+
+    public string ReservedText => _selected is null ? string.Empty : $"резерв {_selected.Reserved:0.###}, доступно {_selected.Available:0.###} {_selected.Unit}";
+
+    private async Task InventoryAsync()
+    {
+        if (_selected is null)
+        {
+            return;
+        }
+
+        var actual = Dialogs.AskQuantity(Application.Current.MainWindow, $"Инвентаризация: {_selected.Name}",
+            $"Фактическое количество (по учёту {_selected.Quantity:0.###} {_selected.Unit})");
+        if (actual is null)
+        {
+            return;
+        }
+
+        var result = await AppServices.Movements.RegisterInventoryAsync(_selected.Id, actual.Value, AppServices.CurrentUser?.Id, null);
+        Notifier.Info(result.Message);
+        await LoadAsync();
+    }
+
+    private async Task ReserveAsync(bool reserve)
+    {
+        if (_selected is null)
+        {
+            return;
+        }
+
+        var quantity = Dialogs.AskQuantity(Application.Current.MainWindow,
+            reserve ? $"Резерв: {_selected.Name}" : $"Снять резерв: {_selected.Name}", $"Количество, {_selected.Unit}");
+        if (quantity is null)
+        {
+            return;
+        }
+
+        var result = reserve
+            ? await AppServices.Movements.ReserveAsync(_selected.Id, quantity.Value)
+            : await AppServices.Movements.ReleaseReservationAsync(_selected.Id, quantity.Value);
+        Notifier.Info(result.Message);
+        await LoadAsync();
     }
 
     public override string Title => "Товары";
@@ -53,6 +105,7 @@ public class ProductsViewModel : PageViewModel
             Raise(nameof(HasSelection));
             Raise(nameof(StatusText));
             Raise(nameof(QuantityText));
+            Raise(nameof(ReservedText));
         }
     }
 

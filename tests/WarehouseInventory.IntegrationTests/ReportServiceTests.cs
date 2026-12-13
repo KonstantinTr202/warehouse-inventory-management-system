@@ -57,4 +57,27 @@ public class ReportServiceTests
         var lines = await movements.GetDocumentLinesAsync(receipt.DocumentId!.Value);
         Assert.Equal(30, Assert.Single(lines).Quantity);
     }
+
+    [Fact]
+    public async Task Daily_IsBuiltForOneUnit_AndDoesNotMixUnits()
+    {
+        var movements = new MovementService(_fixture.Factory);
+        var reports = new ReportService(_fixture.Factory);
+        var unit = $"u{Guid.NewGuid().ToString("N")[..4]}";
+        var other = $"v{Guid.NewGuid().ToString("N")[..4]}";
+        var a = await _fixture.CreateProductAsync(0, 1000, unit);
+        var b = await _fixture.CreateProductAsync(0, 1000, other);
+
+        await movements.RegisterAsync(new MovementRequest(MovementType.Receipt, null, null, null,
+            [new MovementLineRequest(a.Id, 7), new MovementLineRequest(b.Id, 100)]));
+
+        var units = await reports.GetUnitsAsync(7);
+        var points = await reports.GetDailyAsync(7, unit);
+
+        Assert.Contains(unit, units);
+        Assert.Contains(other, units);
+        Assert.Equal(7, points.Count);
+        Assert.All(points, x => Assert.Equal(unit, x.Unit));
+        Assert.Equal(7, points.Sum(x => x.Receipts));
+    }
 }

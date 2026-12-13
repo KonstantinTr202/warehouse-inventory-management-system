@@ -72,6 +72,9 @@ public class StockBalance
     public Guid ProductId { get; set; }
     public Product? Product { get; set; }
     public decimal Quantity { get; set; }
+
+    /// <summary>Зарезервировано под будущие отгрузки. Доступно к отгрузке: Quantity − Reserved.</summary>
+    public decimal Reserved { get; set; }
 }
 
 public class Counterparty
@@ -93,6 +96,15 @@ public class MovementDocument
     public Guid? UserId { get; set; }
     public User? User { get; set; }
     public string? Comment { get; set; }
+
+    /// <summary>Документ создан инвентаризацией (корректировка остатка до фактического).</summary>
+    public bool IsInventory { get; set; }
+
+    /// <summary>Время отмены проведения; null — документ действует.</summary>
+    public DateTime? CancelledAt { get; set; }
+    public Guid? CancelledByUserId { get; set; }
+    public string? CancelReason { get; set; }
+
     public List<MovementLine> Lines { get; set; } = [];
 }
 

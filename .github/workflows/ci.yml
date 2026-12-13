@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: warehouse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      WAREHOUSE_TEST_CONNECTION: Host=127.0.0.1;Port=5432;Username=postgres;Password=warehouse
+      DOTNET_NOLOGO: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        run: dotnet restore WarehouseInventory.slnx
+      - name: Build (warnings as errors)
+        run: dotnet build WarehouseInventory.slnx --no-restore -c Release -warnaserror 2>&1 | tee build.log
+      - name: Test
+        run: dotnet test WarehouseInventory.slnx --no-build -c Release --logger "trx;LogFileName=results.trx" --results-directory test-results 2>&1 | tee test.log
+      - name: Format
+        run: dotnet format WarehouseInventory.slnx --verify-no-changes 2>&1 | tee format.log
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            test-results/
+            build.log
+            test.log
+            format.log
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare .env
+        run: |
+          cp .env.example .env
+          sed -i "s/^JWT_KEY=.*/JWT_KEY=$(openssl rand -hex 32)/" .env
+          sed -i "s/^SEED_ADMIN_PASSWORD=.*/SEED_ADMIN_PASSWORD=Ci-Admin-Pass-2026/" .env
+      - name: Compose up
+        run: |
+          docker compose config > compose-config.log
+          docker compose up --build -d
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/auth/login -H "Content-Type: application/json" -d '{"login":"x","password":"x"}' || true)
+            [ "$code" = "401" ] && break
+            sleep 2
+          done
+          docker compose ps | tee compose-ps.log
+      - name: Smoke test API
+        run: |
+          set -e
+          TOKEN=$(curl -sf -X POST http://127.0.0.1:8080/api/auth/login -H "Content-Type: application/json" \
+            -d '{"login":"admin","password":"Ci-Admin-Pass-2026"}' | jq -r .token)
+          test -n "$TOKEN" && test "$TOKEN" != "null"
+          curl -sf http://127.0.0.1:8080/api/stock -H "Authorization: Bearer $TOKEN" | tee smoke-stock.json
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/stock)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/swagger/index.html)" = "404"
+      - name: Restart keeps data
+        run: |
+          docker compose down && docker compose up -d
+          sleep 10
+          curl -sf -X POST http://127.0.0.1:8080/api/auth/login -H "Content-Type: application/json" \
+            -d '{"login":"admin","password":"Ci-Admin-Pass-2026"}' > /dev/null
+      - name: Logs
+        if: always()
+        run: docker compose logs > compose-logs.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: docker-check
+          path: "*.log"

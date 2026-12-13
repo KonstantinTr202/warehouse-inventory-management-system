@@ -12,6 +12,11 @@ public static class Notifier
         MessageBox.Show(text, "Складской учёт", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
+    public static void Info(string text)
+    {
+        MessageBox.Show(text, "Складской учёт", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
     public static bool Confirm(string text)
     {
         return MessageBox.Show(text, "Складской учёт", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;

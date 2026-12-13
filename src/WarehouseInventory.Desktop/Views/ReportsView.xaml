@@ -16,20 +16,31 @@
             </StackPanel>
         </Grid>
         <TextBlock DockPanel.Dock="Top" Text="{Binding Totals}" Style="{StaticResource Number}" Margin="0,0,0,12"/>
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+            <TextBlock Text="{Binding ChartTitle}" Style="{StaticResource Muted}" VerticalAlignment="Center"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <TextBlock Text="Единица измерения" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <ComboBox Width="120" ItemsSource="{Binding Units}" SelectedItem="{Binding SelectedUnit}"/>
+            </StackPanel>
+        </Grid>
         <c:MovementChart DockPanel.Dock="Top" Height="220" Points="{Binding Points}" Margin="0,0,0,24"/>
         <Grid DockPanel.Dock="Top" Margin="0,0,18,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="110"/>
                 <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="70"/>
+                <ColumnDefinition Width="160"/>
                 <ColumnDefinition Width="110"/>
                 <ColumnDefinition Width="110"/>
-                <ColumnDefinition Width="110"/>
+                <ColumnDefinition Width="160"/>
             </Grid.ColumnDefinitions>
             <TextBlock Text="АРТИКУЛ" Style="{StaticResource Muted}"/>
             <TextBlock Grid.Column="1" Text="НАИМЕНОВАНИЕ" Style="{StaticResource Muted}"/>
-            <TextBlock Grid.Column="2" Text="ПРИХОД" Style="{StaticResource Muted}" HorizontalAlignment="Right"/>
-            <TextBlock Grid.Column="3" Text="РАСХОД" Style="{StaticResource Muted}" HorizontalAlignment="Right"/>
-            <TextBlock Grid.Column="4" Text="ОСТАТОК" Style="{StaticResource Muted}" HorizontalAlignment="Right"/>
+            <TextBlock Grid.Column="2" Text="ЕД. ИЗМ." Style="{StaticResource Muted}"/>
+            <TextBlock Grid.Column="3" Text="НАЧАЛЬНЫЙ ОСТАТОК" Style="{StaticResource Muted}" HorizontalAlignment="Right"/>
+            <TextBlock Grid.Column="4" Text="ПРИХОД" Style="{StaticResource Muted}" HorizontalAlignment="Right"/>
+            <TextBlock Grid.Column="5" Text="РАСХОД" Style="{StaticResource Muted}" HorizontalAlignment="Right"/>
+            <TextBlock Grid.Column="6" Text="КОНЕЧНЫЙ ОСТАТОК" Style="{StaticResource Muted}" HorizontalAlignment="Right" ToolTip="Остаток на конец периода"/>
         </Grid>
         <ListBox ItemsSource="{Binding Rows}" ItemContainerStyle="{StaticResource RowItem}">
             <ListBox.ItemTemplate>
@@ -38,15 +49,19 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="110"/>
                             <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="70"/>
+                            <ColumnDefinition Width="160"/>
                             <ColumnDefinition Width="110"/>
                             <ColumnDefinition Width="110"/>
-                            <ColumnDefinition Width="110"/>
+                            <ColumnDefinition Width="160"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{Binding Sku}" Style="{StaticResource Number}" VerticalAlignment="Center"/>
                         <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Grid.Column="2" Text="{Binding Receipts, StringFormat=0.###}" Style="{StaticResource Number}" Foreground="{StaticResource BlueBrush}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
-                        <TextBlock Grid.Column="3" Text="{Binding Shipments, StringFormat=0.###}" Style="{StaticResource Number}" Foreground="{StaticResource WarnBrush}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
-                        <TextBlock Grid.Column="4" Text="{Binding Balance, StringFormat=0.###}" Style="{StaticResource Number}" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="2" Text="{Binding Unit}" Style="{StaticResource Muted}" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="3" Text="{Binding Opening, StringFormat=0.###}" Style="{StaticResource Number}" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="4" Text="{Binding Receipts, StringFormat=0.###}" Style="{StaticResource Number}" Foreground="{StaticResource BlueBrush}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="5" Text="{Binding Shipments, StringFormat=0.###}" Style="{StaticResource Number}" Foreground="{StaticResource WarnBrush}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="6" Text="{Binding Balance, StringFormat=0.###}" Style="{StaticResource Number}" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
                     </Grid>
                 </DataTemplate>
             </ListBox.ItemTemplate>

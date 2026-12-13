@@ -44,6 +44,59 @@ public static class Dialogs
         return window.ShowDialog() == true;
     }
 
+    /// <summary>Простой ввод строки. Возвращает null, если пользователь нажал «Отмена».</summary>
+    public static string? AskText(Window owner, string header, string label, string initial)
+    {
+        var window = new InputDialog { Owner = owner };
+        window.Header.Text = header;
+        window.Label.Text = label;
+        window.Value.Text = initial;
+        return window.ShowDialog() == true ? window.Value.Text : null;
+    }
+
+    /// <summary>Ввод количества (через запятую или точку). Возвращает null при отмене или неверном числе.</summary>
+    public static decimal? AskQuantity(Window owner, string header, string label)
+    {
+        var text = AskText(owner, header, label, string.Empty);
+        if (text is null)
+        {
+            return null;
+        }
+
+        if (decimal.TryParse(text.Trim().Replace(',', '.'), System.Globalization.NumberStyles.Number,
+                System.Globalization.CultureInfo.InvariantCulture, out var value) && value >= 0)
+        {
+            return value;
+        }
+
+        Notifier.ShowError(new InvalidOperationException("Введите число не меньше нуля"));
+        return null;
+    }
+
+    /// <summary>Просмотр проведённого документа: шапка и все позиции.</summary>
+    public static async Task ShowDocumentAsync(Window owner, Guid documentId)
+    {
+        DocumentDetails? document;
+        try
+        {
+            document = await AppServices.Movements.GetDocumentAsync(documentId);
+        }
+        catch (Exception ex)
+        {
+            Notifier.ShowError(ex);
+            return;
+        }
+
+        if (document is null)
+        {
+            Notifier.ShowError(new InvalidOperationException("Документ не найден"));
+            return;
+        }
+
+        var window = new DocumentDialog { Owner = owner, DataContext = new DocumentViewModel(document) };
+        window.ShowDialog();
+    }
+
     public static Task<bool> ShowCounterpartyAsync(Window owner, Counterparty? item)
     {
         var model = new CounterpartyEditViewModel(item);

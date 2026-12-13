@@ -104,4 +104,68 @@ public class WarehouseService
         await db.SaveChangesAsync(cancellationToken);
         return new OperationResult(true, "Ячейка добавлена");
     }
+
+    /// <summary>Меняет вместимость ячейки. Новая вместимость не может быть меньше текущего остатка товара в ячейке.</summary>
+    public async Task<OperationResult> UpdateCellCapacityAsync(Guid cellId, decimal capacity, CancellationToken cancellationToken = default)
+    {
+        if (capacity <= 0 || capacity > MovementService.MaxQuantity || decimal.Round(capacity, 3) != capacity)
+        {
+            return new OperationResult(false, "Вместимость больше нуля, не более 3 знаков после запятой");
+        }
+
+        await using var db = _factory.Create();
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var cell = await db.Cells.FirstOrDefaultAsync(x => x.Id == cellId, cancellationToken);
+        if (cell is null)
+        {
+            return new OperationResult(false, "Ячейка не найдена");
+        }
+
+        var productId = await db.Products.Where(x => x.CellId == cellId).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(cancellationToken);
+        if (productId is { } id)
+        {
+            // Блокируем товар: одновременный приход не должен переполнить ячейку с уменьшенной вместимостью
+            await MovementService.LockProductsAsync(db, [id], cancellationToken);
+            var quantity = await db.StockBalances.Where(x => x.ProductId == id).Select(x => x.Quantity).FirstOrDefaultAsync(cancellationToken);
+            if (capacity < quantity)
+            {
+                return new OperationResult(false, $"В ячейке уже лежит {quantity:0.###}, вместимость не может быть меньше");
+            }
+        }
+
+        cell.Capacity = capacity;
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new OperationResult(true, "Вместимость изменена");
+    }
+
+    /// <summary>Удаляет ячейку, если за ней не закреплён ни один товар.</summary>
+    public async Task<OperationResult> DeleteCellAsync(Guid cellId, CancellationToken cancellationToken = default)
+    {
+        await using var db = _factory.Create();
+        if (await db.Products.AnyAsync(x => x.CellId == cellId, cancellationToken))
+        {
+            return new OperationResult(false, "Ячейка занята товаром. Сначала переназначьте товар");
+        }
+
+        var deleted = await db.Cells.Where(x => x.Id == cellId).ExecuteDeleteAsync(cancellationToken);
+        return deleted == 0
+            ? new OperationResult(false, "Ячейка не найдена")
+            : new OperationResult(true, "Ячейка удалена");
+    }
+
+    /// <summary>Удаляет склад без ячеек.</summary>
+    public async Task<OperationResult> DeleteWarehouseAsync(Guid warehouseId, CancellationToken cancellationToken = default)
+    {
+        await using var db = _factory.Create();
+        if (await db.Cells.AnyAsync(x => x.WarehouseId == warehouseId, cancellationToken))
+        {
+            return new OperationResult(false, "На складе есть ячейки. Сначала удалите их");
+        }
+
+        var deleted = await db.Warehouses.Where(x => x.Id == warehouseId).ExecuteDeleteAsync(cancellationToken);
+        return deleted == 0
+            ? new OperationResult(false, "Склад не найден")
+            : new OperationResult(true, "Склад удалён");
+    }
 }
