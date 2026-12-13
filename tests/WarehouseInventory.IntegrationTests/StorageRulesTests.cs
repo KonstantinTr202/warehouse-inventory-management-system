@@ -162,6 +162,7 @@ public class StorageRulesTests
                 [new MovementLineRequest(product.Id, 5)]));
             var change = _catalog.SaveProductAsync(move);
             await Task.WhenAll(receipt, change);
+            var changeResult = await change;
 
             await using var db = _fixture.Factory.Create();
             var state = await db.Products.Where(x => x.Id == product.Id)
@@ -169,7 +170,7 @@ public class StorageRulesTests
             Assert.NotNull(state.CellId);
             // Либо ячейка сменилась до прихода (товар приехал в новую ячейку),
             // либо приход прошёл первым и смена ячейки отклонена — но остаток всегда в той ячейке, что на карте
-            if (change.Result.Success)
+            if (changeResult.Success)
             {
                 Assert.Equal(other.Id, state.CellId);
             }
