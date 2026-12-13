@@ -19,8 +19,8 @@ public class StorageRulesTests
     private async Task<(Product Product, Cell Cell)> CreateAsync(decimal quantity)
     {
         await using var db = _fixture.Factory.Create();
-        var category = await db.Categories.FirstAsync();
-        var warehouse = await db.Warehouses.FirstAsync();
+        var category = await db.Categories.FirstAsync(x => x.Id == _fixture.CategoryId);
+        var warehouse = await db.Warehouses.FirstAsync(x => x.Id == _fixture.WarehouseId);
         var code = $"S-{Guid.NewGuid().ToString("N")[..6]}";
         var cell = new Cell { WarehouseId = warehouse.Id, Code = code, Capacity = 100 };
         var product = new Product
@@ -40,7 +40,7 @@ public class StorageRulesTests
     private async Task<Cell> CreateCellAsync()
     {
         await using var db = _fixture.Factory.Create();
-        var warehouse = await db.Warehouses.FirstAsync();
+        var warehouse = await db.Warehouses.FirstAsync(x => x.Id == _fixture.WarehouseId);
         var cell = new Cell { WarehouseId = warehouse.Id, Code = $"C-{Guid.NewGuid().ToString("N")[..6]}", Capacity = 50 };
         db.Cells.Add(cell);
         await db.SaveChangesAsync();
@@ -141,5 +141,66 @@ public class StorageRulesTests
         Assert.False(result.Success);
         await using var db = _fixture.Factory.Create();
         Assert.False(await db.Categories.AnyAsync(x => x.Name == name));
+    }
+
+    [Fact]
+    public async Task ChangeCell_ConcurrentWithReceipt_NeverLeavesStockOutsideMap()
+    {
+        // Повторяем несколько раз: гонка «смена ячейки пустого товара» против «прихода на этот товар»
+        for (var i = 0; i < 10; i++)
+        {
+            var (product, _) = await CreateAsync(0);
+            var other = await CreateCellAsync();
+            var movements = new MovementService(_fixture.Factory);
+            var move = new Product
+            {
+                Id = product.Id, Sku = product.Sku, Name = product.Name, CategoryId = product.CategoryId,
+                Unit = product.Unit, CellId = other.Id, Barcode = string.Empty
+            };
+
+            var receipt = movements.RegisterAsync(new MovementRequest(MovementType.Receipt, null, null, null,
+                [new MovementLineRequest(product.Id, 5)]));
+            var change = _catalog.SaveProductAsync(move);
+            await Task.WhenAll(receipt, change);
+
+            await using var db = _fixture.Factory.Create();
+            var state = await db.Products.Where(x => x.Id == product.Id)
+                .Select(x => new { x.CellId, Quantity = x.Balance!.Quantity }).FirstAsync();
+            Assert.NotNull(state.CellId);
+            // Либо ячейка сменилась до прихода (товар приехал в новую ячейку),
+            // либо приход прошёл первым и смена ячейки отклонена — но остаток всегда в той ячейке, что на карте
+            if (change.Result.Success)
+            {
+                Assert.Equal(other.Id, state.CellId);
+            }
+            else
+            {
+                Assert.Equal(5, state.Quantity);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task UpdateCellCapacity_BelowCurrentStock_IsRejected()
+    {
+        var (_, cell) = await CreateAsync(40);
+        var warehouses = new WarehouseService(_fixture.Factory);
+
+        var tooSmall = await warehouses.UpdateCellCapacityAsync(cell.Id, 30);
+        var ok = await warehouses.UpdateCellCapacityAsync(cell.Id, 40);
+
+        Assert.False(tooSmall.Success);
+        Assert.True(ok.Success, ok.Message);
+    }
+
+    [Fact]
+    public async Task DeleteCell_Occupied_IsRejected_Free_IsDeleted()
+    {
+        var (_, occupied) = await CreateAsync(0);
+        var free = await CreateCellAsync();
+        var warehouses = new WarehouseService(_fixture.Factory);
+
+        Assert.False((await warehouses.DeleteCellAsync(occupied.Id)).Success);
+        Assert.True((await warehouses.DeleteCellAsync(free.Id)).Success);
     }
 }

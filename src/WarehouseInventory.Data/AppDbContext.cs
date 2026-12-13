@@ -76,7 +76,12 @@ public class AppDbContext : DbContext
         {
             e.HasKey(x => x.ProductId);
             e.Property(x => x.Quantity).HasPrecision(12, 3);
-            e.ToTable(t => t.HasCheckConstraint("CK_StockBalances_Quantity", "\"Quantity\" >= 0"));
+            e.Property(x => x.Reserved).HasPrecision(12, 3).HasDefaultValue(0m);
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_StockBalances_Quantity", "\"Quantity\" >= 0");
+                t.HasCheckConstraint("CK_StockBalances_Reserved", "\"Reserved\" >= 0 AND \"Reserved\" <= \"Quantity\"");
+            });
         });
 
         modelBuilder.Entity<Counterparty>(e =>
@@ -90,6 +95,7 @@ public class AppDbContext : DbContext
         {
             e.Property(x => x.Number).HasMaxLength(20);
             e.Property(x => x.Comment).HasMaxLength(300);
+            e.Property(x => x.CancelReason).HasMaxLength(300);
             e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(x => x.Number).IsUnique();
             e.HasOne(x => x.Counterparty).WithMany().HasForeignKey(x => x.CounterpartyId).OnDelete(DeleteBehavior.SetNull);

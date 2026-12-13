@@ -28,6 +28,7 @@ public class CsvWriterTests
 
         var lines = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(2, lines.Length);
+        Assert.Equal("Артикул;Наименование;Ед. изм.;Начальный остаток;Приход;Расход;Конечный остаток", lines[0]);
         Assert.Equal("A-1;\"Кабель; 3м\";шт;10;5.5;2;13.5", lines[1]);
     }
 

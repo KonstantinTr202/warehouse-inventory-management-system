@@ -10,11 +10,15 @@ namespace WarehouseInventory.Desktop.ViewModels;
 public class MovementsViewModel : PageViewModel
 {
     private MovementType? _filter;
+    private JournalItem? _selected;
 
-    public MovementsViewModel()
+    public MovementsViewModel(bool isAdmin)
     {
+        IsAdmin = isAdmin;
+        CancelCommand = new AsyncCommand(_ => CancelAsync(), _ => isAdmin && _selected is not null && !_selected.Row.IsCancelled);
         ReceiptCommand = new AsyncCommand(_ => OpenAsync(MovementType.Receipt));
         ShipmentCommand = new AsyncCommand(_ => OpenAsync(MovementType.Shipment));
+        ViewCommand = new AsyncCommand(x => ViewAsync(x as JournalItem ?? _selected), x => (x as JournalItem ?? _selected) is not null);
     }
 
     public override string Title => "Движения";
@@ -24,6 +28,20 @@ public class MovementsViewModel : PageViewModel
     public ICommand ReceiptCommand { get; }
 
     public ICommand ShipmentCommand { get; }
+
+    public bool IsAdmin { get; }
+
+    /// <summary>Отмена проведения выбранного документа (администратор).</summary>
+    public ICommand CancelCommand { get; }
+
+    /// <summary>Открывает проведённый документ со всеми позициями.</summary>
+    public ICommand ViewCommand { get; }
+
+    public JournalItem? Selected
+    {
+        get => _selected;
+        set => Set(ref _selected, value);
+    }
 
     public bool FilterAll
     {
@@ -77,6 +95,39 @@ public class MovementsViewModel : PageViewModel
         {
             Notifier.ShowError(ex);
         }
+    }
+
+    private async Task CancelAsync()
+    {
+        if (_selected is null)
+        {
+            return;
+        }
+
+        var reason = Dialogs.AskText(Application.Current.MainWindow, $"Отмена документа {_selected.Number}", "Причина отмены", string.Empty);
+        if (reason is null)
+        {
+            return;
+        }
+
+        var result = await AppServices.Movements.CancelAsync(_selected.Row.Id, AppServices.CurrentUser?.Id, reason);
+        if (!result.Success)
+        {
+            Notifier.ShowError(new InvalidOperationException(result.Message));
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private static async Task ViewAsync(JournalItem? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        await Dialogs.ShowDocumentAsync(Application.Current.MainWindow, item.Row.Id);
     }
 
     private async Task OpenAsync(MovementType type)

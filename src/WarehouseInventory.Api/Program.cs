@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.IdentityModel.Tokens;
@@ -42,10 +43,14 @@ builder.Services
     });
 builder.Services.AddAuthorization();
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddProblemDetails();
 builder.Services.AddSingleton(new DbFactory(connectionString));
 builder.Services.AddSingleton<MovementService>();
+builder.Services.AddSingleton<ReportService>();
+builder.Services.AddSingleton<CatalogService>();
+builder.Services.AddSingleton<CounterpartyService>();
 builder.Services.AddSingleton<AuthService>();
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<IStockUpdateService, DbStockUpdateService>();
@@ -55,14 +60,22 @@ builder.Services.AddSwaggerGen();
 var app = builder.Build();
 
 var initializer = new DatabaseInitializer(app.Services.GetRequiredService<DbFactory>());
-// Демо-пользователи и данные — только в Development
-await initializer.InitializeAsync(DateTime.UtcNow, seedDemoData: app.Environment.IsDevelopment());
+// Демо-пользователи и данные — только в Development и только если не отключены явно (Seed__DemoData=false)
+var seedDemo = app.Environment.IsDevelopment() && app.Configuration.GetValue("Seed:DemoData", true);
+await initializer.InitializeAsync(DateTime.UtcNow, seedDemoData: seedDemo);
 
 var adminLogin = app.Configuration["Seed:AdminLogin"];
 var adminPassword = app.Configuration["Seed:AdminPassword"];
 if (!string.IsNullOrWhiteSpace(adminLogin) && !string.IsNullOrEmpty(adminPassword))
 {
     await initializer.EnsureFirstAdministratorAsync(adminLogin, adminPassword);
+}
+
+// В рабочем окружении демонстрационные учётные записи (admin/Admin123, store/Store123) недопустимы
+if (!app.Environment.IsDevelopment() && await initializer.HasDemoCredentialsAsync())
+{
+    throw new InvalidOperationException(
+        "В базе найдены демонстрационные учётные записи с паролями по умолчанию. Смените пароли или отключите эти учётные записи перед запуском в рабочем окружении");
 }
 
 // Единая обработка необработанных ошибок: без стека и деталей наружу

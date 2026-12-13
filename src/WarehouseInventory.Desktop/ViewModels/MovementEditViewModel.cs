@@ -149,6 +149,13 @@ public class MovementEditViewModel : ObservableObject
             return;
         }
 
+        if (Type == MovementType.Receipt && _product.Row.CellId is null)
+        {
+            // То же правило проверяет MovementService: товар без ячейки не попадёт на карту склада
+            Error = "Товару не назначена ячейка хранения. Назначьте ячейку в карточке товара";
+            return;
+        }
+
         if (!decimal.TryParse(QuantityText.Replace('.', ','), NumberStyles.Number, new CultureInfo("ru-RU"), out var quantity) || quantity <= 0)
         {
             Error = "Введите количество больше нуля";

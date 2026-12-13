@@ -29,10 +29,14 @@ public static class CsvWriter
 
     public static string Line(params string?[] fields) => string.Join(Separator, fields.Select(Escape));
 
+    /// <summary>Столбцы оборотной ведомости — те же, что в окне «Отчёты».</summary>
+    public static readonly string[] TurnoverHeader =
+        ["Артикул", "Наименование", "Ед. изм.", "Начальный остаток", "Приход", "Расход", "Конечный остаток"];
+
     public static string TurnoverReport(IEnumerable<TurnoverRow> rows)
     {
         var text = new StringBuilder();
-        text.Append(Line("Артикул", "Название", "Ед.", "Остаток на начало", "Приход", "Расход", "Остаток на конец")).Append("\r\n");
+        text.Append(Line(TurnoverHeader)).Append("\r\n");
         foreach (var row in rows)
         {
             // Числа не экранируем: отрицательное значение не должно получить префикс

@@ -38,6 +38,7 @@ public class CatalogService
                 CellCode = x.Cell != null ? x.Cell.Code : string.Empty,
                 x.Barcode,
                 Quantity = x.Balance != null ? x.Balance.Quantity : 0m,
+                Reserved = x.Balance != null ? x.Balance.Reserved : 0m,
                 Capacity = x.Cell != null ? x.Cell.Capacity : 0m
             })
             .ToListAsync(cancellationToken);
@@ -45,7 +46,7 @@ public class CatalogService
         return items
             .Select(x => new ProductRow(
                 x.Id, x.Sku, x.Name, x.CategoryId, x.CategoryName, x.Unit, x.MinQuantity, x.CellId, x.CellCode,
-                x.Barcode, x.Quantity, x.Capacity, StockRules.GetStatus(x.Quantity, x.MinQuantity, x.Capacity)))
+                x.Barcode, x.Quantity, x.Capacity, StockRules.GetStatus(x.Quantity, x.MinQuantity, x.Capacity), x.Reserved))
             .ToList();
     }
 
@@ -106,6 +107,11 @@ public class CatalogService
         product.Barcode = product.Barcode.Trim();
 
         await using var db = _factory.Create();
+        // Транзакция и блокировка строки товара: смена ячейки не должна пересечься с одновременным приходом
+        // (MovementService блокирует ту же строку FOR UPDATE на время проведения документа).
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await MovementService.LockProductsAsync(db, [product.Id], cancellationToken);
+
         if (!string.IsNullOrEmpty(newCategory))
         {
             var category = await db.Categories.FirstOrDefaultAsync(x => x.Name == newCategory, cancellationToken);
@@ -174,6 +180,7 @@ public class CatalogService
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg)
         {

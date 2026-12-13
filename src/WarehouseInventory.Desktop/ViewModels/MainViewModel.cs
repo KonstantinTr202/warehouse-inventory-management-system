@@ -20,9 +20,10 @@ public class MainViewModel : ObservableObject
         {
             ["map"] = new MapViewModel(),
             ["products"] = new ProductsViewModel(IsAdmin),
-            ["movements"] = new MovementsViewModel(),
+            ["movements"] = new MovementsViewModel(IsAdmin),
             ["partners"] = new CounterpartiesViewModel(IsAdmin),
-            ["reports"] = new ReportsViewModel()
+            ["reports"] = new ReportsViewModel(),
+            ["warehouses"] = new WarehousesViewModel()
         };
 
         LogoutCommand = new RelayCommand(_ =>
@@ -97,6 +98,12 @@ public class MainViewModel : ObservableObject
         set => Select("reports", value);
     }
 
+    public bool IsWarehouses
+    {
+        get => _key == "warehouses";
+        set => Select("warehouses", value);
+    }
+
     public async Task StartAsync()
     {
         await NavigateAsync("map");
@@ -112,6 +119,12 @@ public class MainViewModel : ObservableObject
 
     private async Task NavigateAsync(string key)
     {
+        // Отчёты и управление складами доступны только администратору
+        if (!IsAdmin && key is "reports" or "warehouses")
+        {
+            key = "map";
+        }
+
         _key = key;
         Page = _pages[key];
         Raise(nameof(IsMap));
@@ -119,6 +132,7 @@ public class MainViewModel : ObservableObject
         Raise(nameof(IsMovements));
         Raise(nameof(IsPartners));
         Raise(nameof(IsReports));
+        Raise(nameof(IsWarehouses));
         try
         {
             await Page.LoadAsync();

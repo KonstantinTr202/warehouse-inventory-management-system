@@ -98,3 +98,44 @@ sequenceDiagram
 
 ## 5. Вывод
 Модули разработаны и интегрированы через строгий контракт. Отрицательные сценарии обрабатываются корректно, журналирование позволяет отслеживать контекст операций. Интеграционная проблема с порядком сохранения данных решена изменением логики транзакции. Репозиторий готов к этапу отладки.
+
+---
+
+# Повторная проверка актуальной версии (декабрь 2026)
+
+## Взаимодействующие модули
+
+| Модуль (этап 1) | Реализация | Взаимодействует с |
+|-----------------|------------|-------------------|
+| CatalogModule | `CatalogService` | `MovementService` (блокировка товара при смене ячейки) |
+| InventoryModule | `WarehouseService`, остатки `StockBalances` | `MovementService` |
+| MovementModule | `MovementService`, `DbStockUpdateService` | Catalog, Inventory, Counterparty, `ILogger` |
+| CounterpartyModule | `CounterpartyService` | `MovementService` (проверка типа контрагента) |
+| ApiHost | `WarehouseInventory.Api` | `IStockUpdateService`, `MovementService`, `ReportService`, `AuthService` |
+
+## Поток данных
+
+Схема потока данных при проведении документа — [последовательность «отгрузка через API»](docs/diagrams/diagrams.md#последовательность-отгрузка-через-api), архитектура — [diagrams.md](docs/diagrams/diagrams.md#архитектура).
+
+## Структурированное журналирование складских операций
+
+`MovementService` пишет через `ILogger<MovementService>` с именованными параметрами (структурированные логи):
+
+| Событие | Уровень | Поля |
+|---------|---------|------|
+| документ проведён | Information | `Number`, `DocumentId`, `Type`, `LineCount`, `UserId`, `CounterpartyId` |
+| документ отклонён | Warning | `Type`, `ErrorCode`, `UserId`, `DocumentId` |
+| конфликт конкурентного доступа | Warning | исключение, `DocumentId` |
+| отмена проведения | Information | `Number`, `DocumentId`, `UserId`, `Reason` |
+| резерв / снятие резерва | Information | `ProductId`, `Quantity` |
+| расхождение при инвентаризации | Warning | `ProductId`, `After`, `Actual` |
+
+В API логгер подключается через DI, уровень задаётся в `appsettings.json` (`WarehouseInventory.Data.Services.MovementService`). Общий обработчик исключений API дополнительно пишет необработанные ошибки, но бизнес-операции журналируются отдельно.
+
+## Тесты
+
+Перечень модульных и интеграционных тестов — [docs/testing.md](docs/testing.md).
+
+## Коммиты интеграции и результаты сборки
+
+Реальные коммиты — в `docs/git-evidence.md` (`scripts/git-evidence.sh`). Результаты сборки и тестов — артефакт `test-results` в GitHub Actions (CI) и `docs/test-results/summary.log` (`scripts/verify.sh`).

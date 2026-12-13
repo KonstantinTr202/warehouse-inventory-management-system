@@ -1,6 +1,40 @@
-@WarehouseInventory.Api_HostAddress = http://localhost:5299
+@host = http://127.0.0.1:5299
 
-GET {{WarehouseInventory.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+### 1. Получить JWT (демо-учётка доступна только в Development)
+# @name login
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "login": "store", "password": "Store123" }
 
 ###
+@token = {{login.response.body.token}}
+
+### 2. Приход
+POST {{host}}/api/Movement/receipt
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "itemId": "00000000-0000-0000-0000-000000000000",
+  "warehouseId": "00000000-0000-0000-0000-000000000000",
+  "quantity": 5,
+  "movementDocumentId": "{{$guid}}"
+}
+
+### 3. Отгрузка
+POST {{host}}/api/Movement/shipment
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "itemId": "00000000-0000-0000-0000-000000000000",
+  "warehouseId": "00000000-0000-0000-0000-000000000000",
+  "quantity": 1,
+  "movementDocumentId": "{{$guid}}",
+  "comment": "тест"
+}
+
+### 4. Оборотная ведомость (только администратор, иначе 403)
+GET {{host}}/api/reports/turnover?from=2026-12-01&to=2026-12-13
+Authorization: Bearer {{token}}
