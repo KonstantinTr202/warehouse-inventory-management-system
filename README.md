@@ -58,7 +58,7 @@ Host=localhost;Port=5432;Database=warehouse;Username=postgres;Password=warehouse
 dotnet restore WarehouseInventory.slnx
 dotnet build WarehouseInventory.slnx
 dotnet test WarehouseInventory.slnx
-dotnet format WarehouseInventory.slnx --verify-no-changes
+dotnet format WarehouseInventory.slnx
 ```
 
 4. Запуск клиента:
