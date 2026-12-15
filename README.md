@@ -2,8 +2,8 @@
 
 Система учёта товаров на складе: настольное приложение на WPF и сервис API на ASP.NET Core. Данные хранятся в PostgreSQL. Проект сделан в рамках курсовой работы, документы этапов: [1](stage_01.md), [2](stage_02.md), [3](stage_03.md), [4](stage_04.md), [5](stage_05.md).
 
-![Uploading image.png…]()
 
+<img width="1463" height="799" alt="Снимок экрана 2026-12-15 130747" src="https://github.com/user-attachments/assets/3048fbe9-41a9-4a73-ba7d-290cd43c00aa" />
 
 
 ## Что умеет система
