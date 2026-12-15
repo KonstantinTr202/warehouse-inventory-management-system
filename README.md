@@ -47,7 +47,7 @@
 2. Строка подключения лежит в `src/WarehouseInventory.Api/appsettings.json` и `src/WarehouseInventory.Desktop/appsettings.json`:
 
 ```
-Host=localhost;Port=5432;Database=warehouse;Username=postgres;Password=warehouse
+Host=127.0.0.1;Port=5432;Database=warehouse;Username=postgres;Password=warehouse
 ```
 
 Её можно переопределить переменной окружения `ConnectionStrings__Default` для API и `WAREHOUSE_ConnectionStrings__Default` для клиента.
@@ -61,16 +61,30 @@ dotnet test WarehouseInventory.slnx
 dotnet format WarehouseInventory.slnx
 ```
 
-4. Запуск клиента:
+4.Переменные окружения для API
 
 ```bash
-dotnet run --project src/WarehouseInventory.Desktop
+set "ConnectionStrings__Default=Host=127.0.0.1;Port=5432;Database=warehouse;Username=postgres;Password=warehouse"
+set ASPNETCORE_ENVIRONMENT=Development
+set "Jwt__Key=supersecretkey1234567890abcdef12345678"
 ```
 
 5. Запуск API (Swagger на `/swagger` включается в окружении `Development`):
 
 ```bash
 dotnet run --project src/WarehouseInventory.Api --no-launch-profile --urls http://127.0.0.1:5299
+```
+6. Переменные окружения для клиента
+
+```bash
+set "WAREHOUSE_ConnectionStrings__Default=Host=127.0.0.1;Port=5432;Database=warehouse;Username=postgres;Password=warehouse"
+set WAREHOUSE_Seed__DemoData=true
+```
+
+7. Запуск клиента:
+
+```bash
+dotnet run --project src/WarehouseInventory.Desktop
 ```
 
 API и базу можно поднять в Docker одной командой, подробности в [docs/docker.md](docs/docker.md):
